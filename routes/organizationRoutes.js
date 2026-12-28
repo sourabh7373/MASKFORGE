@@ -3,7 +3,7 @@ const router = express.Router();
 const orgController = require('../controllers/organizationController');
 const { authenticate, validateTenant, requireRole } = require('../middleware/auth');
 
-// Auth Routes (Public)
+// Auth & Profile Routes
 router.post('/auth/register', orgController.register);
 router.post('/auth/login', orgController.login);
 router.get('/auth/me', authenticate, orgController.getMe);

@@ -108,6 +108,13 @@ const organizationSchema = new mongoose.Schema({
       accentColor: { type: String, default: '#818cf8' },
       customCss: { type: String, default: '' },
     },
+    dataRetentionDays: { type: Number, default: 90 },
+    requireApprovalForMasking: { type: Boolean, default: false },
+  },
+  tier: {
+    type: String,
+    enum: ['Free', 'Pro', 'Enterprise'],
+    default: 'Pro',
   },
   createdBy: {
     type: mongoose.Schema.Types.ObjectId,

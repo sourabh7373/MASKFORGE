@@ -37,7 +37,7 @@ exports.register = async (req, res, next) => {
       return ApiResponse.error(res, 400, 'VALIDATION_ERROR', 'All fields required');
     }
     const existingUser = await User.findOne({ email: email.toLowerCase() });
-    if (existingUser) return ApiResponse.error(res, 400, 'USER_EXISTS', 'User already exists');
+    if (existingUser) return ApiResponse.error(res, 400, 'DUPLICATE_EMAIL', 'A user with this email already exists');
 
     const salt = await bcrypt.genSalt(10);
     const passwordHash = await bcrypt.hash(password, salt);

@@ -15,8 +15,8 @@ const invitationSchema = new mongoose.Schema({
   },
   role: {
     type: String,
-    enum: ['Owner', 'Admin', 'Manager', 'Member'],
-    default: 'Member',
+    enum: ['Super Admin', 'Organization Admin', 'Manager', 'Team Member', 'Owner', 'Admin', 'Member'],
+    default: 'Team Member',
   },
   token: {
     type: String,
@@ -27,16 +27,17 @@ const invitationSchema = new mongoose.Schema({
   invitedBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
+    required: [true, 'Invited by user ID is required'],
   },
   status: {
     type: String,
-    enum: ['Pending', 'Accepted', 'Expired', 'Revoked'],
+    enum: ['Pending', 'Accepted', 'Rejected', 'Expired', 'Revoked'],
     default: 'Pending',
     index: true,
   },
   expiresAt: {
     type: Date,
-    required: true,
+    required: [true, 'Expiration date is required'],
   },
 }, {
   timestamps: true,

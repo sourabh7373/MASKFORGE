@@ -9,7 +9,7 @@ const JWT_SECRET = process.env.JWT_SECRET || 'maskforge_super_secret_jwt_key_202
  * Middleware to authenticate requests using JWT Bearer token
  * Extracts user and injects req.user
  */
-exports.authenticate = async (req, res, next) => {
+const authenticate = async (req, res, next) => {
   try {
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -19,7 +19,7 @@ exports.authenticate = async (req, res, next) => {
     const token = authHeader.split(' ')[1];
     const decoded = jwt.verify(token, JWT_SECRET);
 
-    const user = await User.findById(decoded.userId);
+    const user = await User.findById(decoded.userId).populate('organizations.organizationId');
     if (!user || user.status !== 'Active') {
       return ApiResponse.error(res, 401, 'UNAUTHORIZED', 'User not found or inactive');
     }
@@ -34,18 +34,20 @@ exports.authenticate = async (req, res, next) => {
   }
 };
 
+authenticate.authenticate = authenticate;
+
 /**
  * Tenant Isolation & Membership Validation Middleware
  * Ensures user belongs to the requested organization and populates req.organization
  */
-exports.validateTenant = async (req, res, next) => {
+authenticate.validateTenant = async (req, res, next) => {
   try {
     const orgId = req.headers['x-organization-id'] || req.query.organizationId || req.body.organizationId;
 
     if (!orgId) {
       // If user has default organization in organizations array, pick the first one
       if (req.user && req.user.organizations && req.user.organizations.length > 0) {
-        req.organizationId = req.user.organizations[0].organizationId;
+        req.organizationId = req.user.organizations[0].organizationId._id || req.user.organizations[0].organizationId;
         const org = await Organization.findById(req.organizationId);
         if (org) {
           req.organization = org;
@@ -57,7 +59,7 @@ exports.validateTenant = async (req, res, next) => {
 
     // Check if user is member of this organization or is super admin
     const isMember = req.user.isSuperAdmin || req.user.organizations.some(
-      o => o.organizationId.toString() === orgId.toString()
+      o => (o.organizationId._id ? o.organizationId._id.toString() : o.organizationId.toString()) === orgId.toString()
     );
 
     if (!isMember) {
@@ -75,9 +77,12 @@ exports.validateTenant = async (req, res, next) => {
 
     req.organizationId = organization._id;
     req.organization = organization;
+    req.activeOrganizationId = organization._id;
 
     // Determine current user's role in this org
-    const membership = req.user.organizations.find(o => o.organizationId.toString() === organization._id.toString());
+    const membership = req.user.organizations.find(
+      o => (o.organizationId._id ? o.organizationId._id.toString() : o.organizationId.toString()) === organization._id.toString()
+    );
     req.userRole = membership ? membership.role : (req.user.isSuperAdmin ? 'Owner' : 'Member');
 
     next();
@@ -90,7 +95,7 @@ exports.validateTenant = async (req, res, next) => {
  * Role-Based Access Control (RBAC) Middleware factory
  * Allowed roles: 'Owner', 'Admin', 'Manager', 'Member'
  */
-exports.requireRole = (allowedRoles = []) => {
+authenticate.requireRole = (allowedRoles = []) => {
   return (req, res, next) => {
     if (!req.user) {
       return ApiResponse.error(res, 401, 'UNAUTHORIZED', 'Authentication required');
@@ -100,7 +105,12 @@ exports.requireRole = (allowedRoles = []) => {
       return next();
     }
 
-    const roleHierarchy = { 'Member': 1, 'Manager': 2, 'Admin': 3, 'Owner': 4 };
+    const roleHierarchy = { 
+      'Member': 1, 'Team Member': 1, 
+      'Manager': 2, 
+      'Admin': 3, 'Organization Admin': 3, 
+      'Owner': 4, 'Super Admin': 4 
+    };
     const userRoleValue = roleHierarchy[req.userRole] || 1;
 
     // Check if user has at least the minimum role required or exact match
@@ -121,3 +131,11 @@ exports.requireRole = (allowedRoles = []) => {
     next();
   };
 };
+
+// Also support legacy named exports
+exports.authenticate = authenticate;
+exports.validateTenant = authenticate.validateTenant;
+exports.requireRole = authenticate.requireRole;
+
+module.exports = authenticate;
+
