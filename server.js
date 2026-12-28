@@ -8,6 +8,8 @@ const requestLogger = require('./middleware/requestLogger');
 const errorHandler = require('./middleware/errorHandler');
 const systemRoutes = require('./routes/systemRoutes');
 const ApiResponse = require('./utils/ApiResponse');
+const coreRoutes = require('./routes/coreRoutes');
+
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -48,6 +50,8 @@ app.use(express.urlencoded({ extended: true, limit: process.env.MAX_REQUEST_SIZE
 app.use(requestLogger);
 
 // API Routes Prefix /api/v1
+app.use('/api/v1', coreRoutes);
+
 app.use('/api/v1', systemRoutes);
 
 // Root Endpoint
