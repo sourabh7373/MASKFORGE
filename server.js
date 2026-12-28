@@ -7,9 +7,9 @@ const connectDB = require('./config/db');
 const requestLogger = require('./middleware/requestLogger');
 const errorHandler = require('./middleware/errorHandler');
 const systemRoutes = require('./routes/systemRoutes');
-const ApiResponse = require('./utils/ApiResponse');
 const coreRoutes = require('./routes/coreRoutes');
-
+const organizationRoutes = require('./routes/organizationRoutes');
+const ApiResponse = require('./utils/ApiResponse');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -27,7 +27,6 @@ const allowedOrigins = process.env.ALLOWED_ORIGINS
 
 app.use(cors({
   origin: (origin, callback) => {
-    // Allow requests with no origin (like mobile apps or curl requests) in development
     if (!origin && process.env.NODE_ENV !== 'production') {
       return callback(null, true);
     }
@@ -51,7 +50,7 @@ app.use(requestLogger);
 
 // API Routes Prefix /api/v1
 app.use('/api/v1', coreRoutes);
-
+app.use('/api/v1', organizationRoutes);
 app.use('/api/v1', systemRoutes);
 const authRoutes = require('./routes/authRoutes');
 app.use('/api/v1', authRoutes);

@@ -34,7 +34,7 @@ const userSchema = new mongoose.Schema({
     },
     role: {
       type: String,
-      enum: ['Super Admin', 'Organization Admin', 'Manager', 'Team Member'],
+      enum: ['Super Admin', 'Organization Admin', 'Manager', 'Team Member', 'Owner', 'Admin', 'Member'],
       default: 'Organization Admin',
     },
     status: {
@@ -64,6 +64,11 @@ const userSchema = new mongoose.Schema({
   isSuperAdmin: {
     type: Boolean,
     default: false,
+  },
+  status: {
+    type: String,
+    enum: ['Active', 'Suspended', 'Deactivated'],
+    default: 'Active',
   },
 }, {
   timestamps: true,

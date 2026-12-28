@@ -15,7 +15,7 @@ const invitationSchema = new mongoose.Schema({
   },
   role: {
     type: String,
-    enum: ['Super Admin', 'Organization Admin', 'Manager', 'Team Member'],
+    enum: ['Super Admin', 'Organization Admin', 'Manager', 'Team Member', 'Owner', 'Admin', 'Member'],
     default: 'Team Member',
   },
   token: {
@@ -31,7 +31,7 @@ const invitationSchema = new mongoose.Schema({
   },
   status: {
     type: String,
-    enum: ['Pending', 'Accepted', 'Rejected', 'Expired'],
+    enum: ['Pending', 'Accepted', 'Rejected', 'Expired', 'Revoked'],
     default: 'Pending',
     index: true,
   },
@@ -44,5 +44,6 @@ const invitationSchema = new mongoose.Schema({
 });
 
 invitationSchema.index({ organizationId: 1, email: 1 });
+invitationSchema.index({ token: 1 });
 
 module.exports = mongoose.model('Invitation', invitationSchema);
