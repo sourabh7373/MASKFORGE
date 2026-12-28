@@ -53,6 +53,9 @@ app.use(requestLogger);
 app.use('/api/v1', coreRoutes);
 
 app.use('/api/v1', systemRoutes);
+const authRoutes = require('./routes/authRoutes');
+app.use('/api/v1', authRoutes);
+
 
 // Root Endpoint
 app.get('/', (req, res) => {
