@@ -1,5 +1,31 @@
 const mongoose = require('mongoose');
 
+const datasetVersionSchema = new mongoose.Schema({
+  version: {
+    type: Number,
+    required: true,
+  },
+  fileName: {
+    type: String,
+    required: true,
+  },
+  fileSize: {
+    type: Number,
+    required: true,
+  },
+  rowCount: {
+    type: Number,
+    required: true,
+  },
+  changeLog: {
+    type: String,
+  },
+  createdAt: {
+    type: Date,
+    default: Date.now,
+  }
+});
+
 const datasetSchema = new mongoose.Schema({
   organizationId: {
     type: mongoose.Schema.Types.ObjectId,
@@ -19,14 +45,31 @@ const datasetSchema = new mongoose.Schema({
     trim: true,
     maxlength: [100, 'Dataset name cannot exceed 100 characters'],
   },
+  description: {
+    type: String,
+    trim: true,
+    maxlength: [500, 'Description cannot exceed 500 characters'],
+  },
   sourceType: {
     type: String,
-    enum: ['PostgreSQL', 'MySQL', 'MongoDB', 'Snowflake', 'AWS S3', 'CSV Upload', 'JSON Upload'],
+    enum: ['PostgreSQL', 'MySQL', 'MongoDB', 'Snowflake', 'AWS S3', 'CSV Upload', 'JSON Upload', 'Image Dataset', 'CSV', 'JSON'],
     required: [true, 'Source type is required'],
+  },
+  fileName: {
+    type: String,
+  },
+  fileFormat: {
+    type: String,
+    enum: ['csv', 'json', 'png', 'jpg', 'jpeg', 'zip', 'other'],
+    default: 'csv',
+  },
+  fileSize: {
+    type: Number,
+    default: 0,
   },
   status: {
     type: String,
-    enum: ['Ready', 'Validating', 'Processing', 'Masked', 'Error'],
+    enum: ['Ready', 'Validating', 'Processing', 'Masked', 'Error', 'Uploaded', 'Archived'],
     default: 'Ready',
     index: true,
   },
@@ -47,6 +90,15 @@ const datasetSchema = new mongoose.Schema({
   filePath: {
     type: String,
   },
+  currentVersion: {
+    type: Number,
+    default: 1,
+  },
+  versions: [datasetVersionSchema],
+  owner: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+  },
   createdBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
@@ -56,5 +108,7 @@ const datasetSchema = new mongoose.Schema({
 });
 
 datasetSchema.index({ organizationId: 1, projectId: 1, createdAt: -1 });
+datasetSchema.index({ organizationId: 1, name: 1 });
 
 module.exports = mongoose.model('Dataset', datasetSchema);
+
