@@ -1,4 +1,4 @@
-import { DashboardDatasets, DashboardTeam } from './components/DashboardViews';
+import { DashboardDatasets, DashboardTeam, DashboardProjects } from './components/DashboardViews';
 
 import React, { useState, useEffect } from 'react';
 import { Routes, Route, useNavigate, Link, useLocation } from 'react-router-dom';
@@ -737,64 +737,7 @@ function DashboardOverview({ user }) {
   );
 }
 
-function DashboardProjects() {
-  const [projects, setProjects] = useState([
-    { id: 'proj_1', name: 'Production Database Masker', status: 'Active', type: 'PostgreSQL', updated: '2 hours ago' },
-    { id: 'proj_2', name: 'AI Gateway Prompt Sanitizer', status: 'Active', type: 'REST API', updated: '5 hours ago' },
-    { id: 'proj_3', name: 'Staging Environment GDPR Vault', status: 'Paused', type: 'MongoDB', updated: '3 days ago' }
-  ]);
-
-  const handleDelete = (id) => {
-    setProjects(projects.filter(p => p.id !== id));
-  };
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div>
-          <h2 style={{ fontSize: '24px', fontWeight: '700', color: 'var(--text-heading)' }}>Projects & Pipelines</h2>
-          <p style={{ color: 'var(--text-muted)', fontSize: '15px' }}>Manage your active masking pipelines and data connectors.</p>
-        </div>
-        <button className="btn btn-primary" onClick={() => alert('New project dialog opened.')}>
-          <Plus size={16} /> Create Project
-        </button>
-      </div>
-
-      <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '16px', overflow: 'hidden' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-          <thead>
-            <tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)', fontSize: '13px' }}>
-              <th style={{ padding: '16px 24px' }}>Project Name</th>
-              <th style={{ padding: '16px 24px' }}>Connector Type</th>
-              <th style={{ padding: '16px 24px' }}>Status</th>
-              <th style={{ padding: '16px 24px' }}>Last Updated</th>
-              <th style={{ padding: '16px 24px', textAlign: 'right' }}>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {projects.map((proj) => (
-              <tr key={proj.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                <td style={{ padding: '16px 24px', fontWeight: '600', color: 'var(--text-heading)' }}>{proj.name}</td>
-                <td style={{ padding: '16px 24px', color: 'var(--text-main)' }}>{proj.type}</td>
-                <td style={{ padding: '16px 24px' }}>
-                  <span className="badge" style={{ backgroundColor: proj.status === 'Active' ? 'rgba(16, 185, 129, 0.1)' : 'rgba(245, 158, 11, 0.1)', color: proj.status === 'Active' ? 'var(--success)' : 'var(--warning)' }}>
-                    {proj.status}
-                  </span>
-                </td>
-                <td style={{ padding: '16px 24px', color: 'var(--text-muted)', fontSize: '14px' }}>{proj.updated}</td>
-                <td style={{ padding: '16px 24px', textAlign: 'right' }}>
-                  <button onClick={() => handleDelete(proj.id)} className="btn btn-secondary" style={{ padding: '6px 10px', color: 'var(--danger)' }}>
-                    <Trash2 size={16} />
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-}
+// DashboardProjects is imported from ./components/DashboardViews.jsx
 
 function DashboardApiKeys() {
   const [keys, setKeys] = useState([
