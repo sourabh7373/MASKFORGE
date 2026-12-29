@@ -20,7 +20,7 @@ const projectSchema = new mongoose.Schema({
   },
   status: {
     type: String,
-    enum: ['Active', 'Processing', 'Archived', 'Draft'],
+    enum: ['Draft', 'Active', 'In Progress', 'Completed', 'Archived'],
     default: 'Active',
     index: true,
   },
@@ -29,6 +29,30 @@ const projectSchema = new mongoose.Schema({
     enum: ['Production', 'Staging', 'Development', 'Sandbox'],
     default: 'Development',
   },
+  visibility: {
+    type: String,
+    enum: ['Private', 'Internal', 'Public'],
+    default: 'Internal',
+  },
+  owner: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+  },
+  members: [{
+    user: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+    },
+    role: {
+      type: String,
+      enum: ['Viewer', 'Editor', 'Manager', 'Owner'],
+      default: 'Editor',
+    },
+    joinedAt: {
+      type: Date,
+      default: Date.now,
+    }
+  }],
   tags: [String],
   createdBy: {
     type: mongoose.Schema.Types.ObjectId,
@@ -39,5 +63,7 @@ const projectSchema = new mongoose.Schema({
 });
 
 projectSchema.index({ organizationId: 1, createdAt: -1 });
+projectSchema.index({ organizationId: 1, status: 1 });
 
 module.exports = mongoose.model('Project', projectSchema);
+
