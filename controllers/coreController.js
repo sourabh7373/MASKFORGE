@@ -6,6 +6,33 @@ const ApiResponse = require('../utils/ApiResponse');
 const { validateFileSignature, sanitizeFilename, parseDatasetBuffer } = require('../utils/datasetIngestion');
 
 
+async function recoverStaleJobs(orgId) {
+  try {
+    const twoMinutesAgo = new Date(Date.now() - 2 * 60 * 1000);
+    const query = {
+      status: { $in: ['Queued', 'Validating', 'Processing'] },
+      createdAt: { $lt: twoMinutesAgo }
+    };
+    if (orgId) query.organizationId = orgId;
+
+    const staleJobs = await ProcessingJob.find(query);
+    for (const job of staleJobs) {
+      await ProcessingJob.findByIdAndUpdate(job._id, {
+        status: 'Failed',
+        errorMessage: 'Job abandoned or timed out due to system inactivity or server restart'
+      });
+      if (job.datasetId) {
+        await Dataset.findOneAndUpdate(
+          { _id: job.datasetId, status: { $in: ['Processing', 'Validating'] } },
+          { status: 'Ready' }
+        );
+      }
+    }
+  } catch (err) {
+    console.error('Stale job recovery error:', err);
+  }
+}
+
 async function recordActivity(organizationId, userId, userName, action, resourceType, resourceId, resourceName, details) {
   try {
     await Activity.create({
@@ -26,6 +53,7 @@ async function recordActivity(organizationId, userId, userName, action, resource
 exports.getDashboardStats = async (req, res, next) => {
   try {
     const orgId = req.headers['x-organization-id'] || req.query.organizationId;
+    await recoverStaleJobs(orgId);
     const queryFilter = orgId ? { organizationId: orgId } : {};
 
     const [totalProjects, activeProjects, completedProjects, archivedProjects, totalDatasets, activeJobs, completedJobs, recentActivities] = await Promise.all([
@@ -266,8 +294,9 @@ exports.deleteProject = async (req, res, next) => {
 
 exports.getDatasets = async (req, res, next) => {
   try {
-    const { search, status, projectId, sourceType } = req.query;
+    const { search, status, projectId, sourceType, page = 1, limit = 100 } = req.query;
     const orgId = req.headers['x-organization-id'];
+    await recoverStaleJobs(orgId);
     const query = orgId ? { organizationId: orgId } : {};
 
     if (search) query.name = { $regex: search, $options: 'i' };
@@ -275,9 +304,19 @@ exports.getDatasets = async (req, res, next) => {
     if (projectId) query.projectId = projectId;
     if (sourceType) query.sourceType = sourceType;
 
-    const datasets = await Dataset.find(query).populate('projectId', 'name environment').sort({ createdAt: -1 });
+    const skip = (parseInt(page) - 1) * parseInt(limit);
+    const [datasets, total] = await Promise.all([
+      Dataset.find(query).populate('projectId', 'name environment').sort({ createdAt: -1 }).skip(skip).limit(parseInt(limit)),
+      Dataset.countDocuments(query)
+    ]);
 
-    return ApiResponse.success(res, 200, 'Datasets retrieved successfully', { count: datasets.length, datasets });
+    return ApiResponse.success(res, 200, 'Datasets retrieved successfully', { 
+      count: datasets.length, 
+      total,
+      page: parseInt(page),
+      totalPages: Math.ceil(total / parseInt(limit)) || 1,
+      datasets 
+    });
   } catch (error) {
     next(error);
   }
@@ -298,9 +337,16 @@ exports.getDatasetById = async (req, res, next) => {
 exports.createDataset = async (req, res, next) => {
   try {
     const { projectId, name, description, sourceType, rowCount, columns, organizationId } = req.body;
+    const orgId = organizationId || req.headers['x-organization-id'] || '64a2f1b2c9e4b10012345678';
 
     const project = await Project.findById(projectId);
     if (!project) return ApiResponse.error(res, 404, 'NOT_FOUND', 'Associated project not found');
+
+    // Prevent duplicate dataset creation with same name in same project
+    const existingDataset = await Dataset.findOne({ organizationId: orgId, projectId, name: name.trim() });
+    if (existingDataset) {
+      return ApiResponse.success(res, 200, 'Dataset already exists', { dataset: existingDataset });
+    }
 
     const defaultColumns = columns || [
       { columnName: 'id', dataType: 'integer', isSensitive: false, detectedPiiType: 'None' },
@@ -311,9 +357,9 @@ exports.createDataset = async (req, res, next) => {
     ];
 
     const dataset = await Dataset.create({
-      organizationId: organizationId || project.organizationId,
+      organizationId: orgId,
       projectId,
-      name,
+      name: name.trim(),
       description: description || 'Dataset created via API',
       sourceType: sourceType || 'CSV Upload',
       status: 'Ready',
@@ -434,6 +480,7 @@ exports.uploadDatasetFile = async (req, res, next) => {
       return ApiResponse.error(res, 400, 'VALIDATION_ERROR', 'Project ID and dataset name are required');
     }
 
+    const orgId = organizationId || req.headers['x-organization-id'] || '64a2f1b2c9e4b10012345678';
     const project = await Project.findById(projectId);
     if (!project) return ApiResponse.error(res, 404, 'NOT_FOUND', 'Associated project not found');
 
@@ -465,10 +512,16 @@ exports.uploadDatasetFile = async (req, res, next) => {
       }
     }
 
+    // Check if a dataset with same fileName or name already exists in this project to prevent accidental duplicate uploads
+    const existing = await Dataset.findOne({ organizationId: orgId, projectId, $or: [{ name: name.trim() }, { fileName }] });
+    if (existing && !req.file) {
+      return ApiResponse.success(res, 200, 'Dataset already uploaded', { dataset: existing });
+    }
+
     const dataset = await Dataset.create({
-      organizationId: organizationId || project.organizationId,
+      organizationId: orgId,
       projectId,
-      name,
+      name: name.trim(),
       description: description || 'Uploaded dataset file via MASKFORGE secure ingestion',
       sourceType: sourceType || 'CSV Upload',
       fileName,
@@ -622,7 +675,13 @@ exports.startProcessingJob = async (req, res, next) => {
     const dataset = await Dataset.findById(datasetId);
     if (!dataset) return ApiResponse.error(res, 404, 'NOT_FOUND', 'Dataset not found for processing');
 
-    const job = await ProcessingJob.create({
+    // Check if there is already an active job for this dataset to prevent duplicate jobs
+    let job = await ProcessingJob.findOne({ datasetId, status: { $in: ['Queued', 'Validating', 'Processing'] } });
+    if (job) {
+      return ApiResponse.success(res, 200, 'Processing job already in progress', { job, dataset });
+    }
+
+    job = await ProcessingJob.create({
       organizationId: organizationId || dataset.organizationId,
       projectId,
       datasetId,
@@ -665,8 +724,13 @@ exports.startProcessingJob = async (req, res, next) => {
         });
       } catch (simErr) {
         console.error('Job simulation error:', simErr);
+        await ProcessingJob.findByIdAndUpdate(job._id, {
+          status: 'Failed',
+          errorMessage: simErr.message || 'Job execution failed',
+        });
+        await Dataset.findByIdAndUpdate(datasetId, { status: 'Error' });
       }
-    }, 4000);
+    }, 3000);
 
     return ApiResponse.success(res, 202, 'Data processing workflow initiated successfully', { job, dataset });
   } catch (error) {
@@ -676,6 +740,7 @@ exports.startProcessingJob = async (req, res, next) => {
 
 exports.getProcessingJobStatus = async (req, res, next) => {
   try {
+    await recoverStaleJobs();
     const job = await ProcessingJob.findById(req.params.id).populate('datasetId', 'name rowCount status');
     if (!job) return ApiResponse.error(res, 404, 'NOT_FOUND', 'Processing job not found');
 

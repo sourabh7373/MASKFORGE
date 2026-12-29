@@ -1,9 +1,27 @@
 const request = require('supertest');
+const mongoose = require('mongoose');
 const app = require('../server');
+const Project = require('../models/Project');
+const Dataset = require('../models/Dataset');
 
 describe('Core SaaS Features & Workflows API Integration Tests', () => {
   let createdProjectId;
   let createdDatasetId;
+
+  beforeAll(async () => {
+    process.env.NODE_ENV = 'test';
+    if (mongoose.connection.readyState === 0) {
+      await mongoose.connect(process.env.MONGO_URI || 'mongodb://localhost:27017/maskforge_test');
+    }
+  });
+
+  afterAll(async () => {
+    await Project.deleteMany({ name: 'Automated Test Pipeline' });
+    await Dataset.deleteMany({ name: 'customer_pii_test.csv' });
+    if (mongoose.connection.readyState !== 0) {
+      await mongoose.connection.close();
+    }
+  });
 
   it('GET /api/v1/dashboard/stats should return dashboard statistics and recent activities', async () => {
     const res = await request(app).get('/api/v1/dashboard/stats');

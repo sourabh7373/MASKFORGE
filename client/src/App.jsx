@@ -1,3 +1,5 @@
+import { DashboardDatasets, DashboardTeam } from './components/DashboardViews';
+
 import React, { useState, useEffect } from 'react';
 import { Routes, Route, useNavigate, Link, useLocation } from 'react-router-dom';
 import { 
@@ -860,42 +862,7 @@ function DashboardLogs() {
   );
 }
 
-function DashboardTeam() {
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div>
-          <h2 style={{ fontSize: '24px', fontWeight: '700', color: 'var(--text-heading)' }}>Team Members & Roles</h2>
-          <p style={{ color: 'var(--text-muted)', fontSize: '15px' }}>Manage user access permissions and invite collaborators.</p>
-        </div>
-        <button className="btn btn-primary" onClick={() => alert('Invitation modal opened!')}>
-          <Plus size={16} /> Invite Member
-        </button>
-      </div>
 
-      <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-        {[
-          { name: 'Alex Morgan', email: 'alex@company.com', role: 'Owner / Admin' },
-          { name: 'Jessica Taylor', email: 'jessica@company.com', role: 'Security Engineer' },
-          { name: 'Marcus Brody', email: 'marcus@company.com', role: 'Developer' }
-        ].map((m, i) => (
-          <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 16px', background: 'var(--bg-primary)', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <div style={{ width: '36px', height: '36px', borderRadius: '50%', background: 'var(--accent-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: '700' }}>
-                {m.name.charAt(0)}
-              </div>
-              <div>
-                <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text-heading)' }}>{m.name}</div>
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{m.email}</div>
-              </div>
-            </div>
-            <span className="badge">{m.role}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 function DashboardSettings({ user }) {
   const [name, setName] = useState(user.name);
