@@ -7,16 +7,30 @@ const multer = require('multer');
 // Configure secure in-memory storage for file uploads
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 }, // 10MB limit
+  limits: { fileSize: 25 * 1024 * 1024 }, // 25MB limit
   fileFilter: (req, file, cb) => {
-    const allowedTypes = ['text/csv', 'application/json', 'image/png', 'image/jpeg', 'application/vnd.ms-excel'];
-    if (allowedTypes.includes(file.mimetype) || file.originalname.match(/\.(csv|json|png|jpg|jpeg)$/i)) {
+    const allowedExtensions = /\.(csv|xlsx|xls|json|jsonl|txt|zip|png|jpg|jpeg)$/i;
+    const allowedMimeTypes = [
+      'text/csv', 
+      'application/json', 
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 
+      'application/vnd.ms-excel', 
+      'application/zip', 
+      'application/x-zip-compressed', 
+      'text/plain',
+      'application/jsonl',
+      'image/png',
+      'image/jpeg',
+      'application/octet-stream'
+    ];
+    if (allowedMimeTypes.includes(file.mimetype) || allowedExtensions.test(file.originalname)) {
       cb(null, true);
     } else {
-      cb(new Error('Invalid file format. Only CSV, JSON and image formats are supported.'), false);
+      cb(new Error('Invalid file format. Supported formats: CSV, XLSX, XLS, JSON, JSONL, TXT, ZIP.'), false);
     }
   }
 });
+
 
 // Dashboard Routes
 router.get('/dashboard/stats', coreController.getDashboardStats);
@@ -36,6 +50,10 @@ router.get('/datasets/:id', coreController.getDatasetById);
 router.post('/datasets', coreController.createDataset);
 router.put('/datasets/:id', coreController.updateDataset);
 router.delete('/datasets/:id', coreController.deleteDataset);
+router.get('/datasets/:id/preview', coreController.getDatasetPreview);
+router.get('/datasets/:id/metadata', coreController.getDatasetMetadata);
+router.post('/datasets/:id/retry', coreController.retryDatasetIngestion);
+
 router.post('/datasets/upload', upload.single('file'), coreController.uploadDatasetFile);
 router.get('/datasets/:id/download', coreController.downloadDataset);
 router.get('/datasets/:id/versions', coreController.getDatasetVersions);

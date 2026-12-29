@@ -564,6 +564,7 @@ function DashboardLayout({ user, onLogout, theme, toggleTheme }) {
   const navItems = [
     { label: 'Overview', path: '/dashboard', icon: <BarChart3 size={18} /> },
     { label: 'Pipelines & Projects', path: '/dashboard/projects', icon: <Layers size={18} /> },
+    { label: 'Datasets & Processing', path: '/dashboard/datasets', icon: <FileText size={18} /> },
     { label: 'API Keys', path: '/dashboard/apikeys', icon: <Lock size={18} /> },
     { label: 'Audit Logs', path: '/dashboard/logs', icon: <Activity size={18} /> },
     { label: 'Team Members', path: '/dashboard/team', icon: <Users size={18} /> },
@@ -647,6 +648,7 @@ function DashboardLayout({ user, onLogout, theme, toggleTheme }) {
           <Routes>
             <Route path="/" element={<DashboardOverview user={user} />} />
             <Route path="/projects" element={<DashboardProjects />} />
+            <Route path="/datasets" element={<DashboardDatasets />} />
             <Route path="/apikeys" element={<DashboardApiKeys />} />
             <Route path="/logs" element={<DashboardLogs />} />
             <Route path="/team" element={<DashboardTeam />} />
