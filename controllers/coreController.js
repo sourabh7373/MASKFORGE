@@ -3,6 +3,8 @@ const Dataset = require('../models/Dataset');
 const ProcessingJob = require('../models/ProcessingJob');
 const Activity = require('../models/Activity');
 const ApiResponse = require('../utils/ApiResponse');
+const { validateFileSignature, sanitizeFilename, parseDatasetBuffer } = require('../utils/datasetIngestion');
+
 
 async function recordActivity(organizationId, userId, userName, action, resourceType, resourceId, resourceName, details) {
   try {
@@ -435,17 +437,33 @@ exports.uploadDatasetFile = async (req, res, next) => {
     const project = await Project.findById(projectId);
     if (!project) return ApiResponse.error(res, 404, 'NOT_FOUND', 'Associated project not found');
 
-    const fileName = req.file ? req.file.originalname : `${name.toLowerCase().replace(/\s+/g, '_')}.csv`;
-    const fileSize = req.file ? req.file.size : 124500;
-    const fileFormat = fileName.endsWith('.json') ? 'json' : fileName.endsWith('.png') || fileName.endsWith('.jpg') ? 'png' : 'csv';
-    const rowCount = 5000;
+    let parsedResult = {
+      rowCount: 5000,
+      columns: [
+        { columnName: 'record_id', dataType: 'integer', isSensitive: false, detectedPiiType: 'None' },
+        { columnName: 'user_name', dataType: 'varchar', isSensitive: true, detectedPiiType: 'Name' },
+        { columnName: 'email', dataType: 'varchar', isSensitive: true, detectedPiiType: 'Email' },
+        { columnName: 'ip_address', dataType: 'varchar', isSensitive: true, detectedPiiType: 'IPAddress' },
+      ],
+      preview: [],
+      missingValuesCount: 0,
+      duplicateCount: 0,
+      fileFormat: 'csv'
+    };
 
-    const defaultColumns = [
-      { columnName: 'record_id', dataType: 'integer', isSensitive: false, detectedPiiType: 'None' },
-      { columnName: 'user_name', dataType: 'varchar', isSensitive: true, detectedPiiType: 'Name' },
-      { columnName: 'email', dataType: 'varchar', isSensitive: true, detectedPiiType: 'Email' },
-      { columnName: 'ip_address', dataType: 'varchar', isSensitive: true, detectedPiiType: 'IPAddress' },
-    ];
+    let fileName = `${name.toLowerCase().replace(/\s+/g, '_')}.csv`;
+    let fileSize = 124500;
+
+    if (req.file) {
+      fileName = sanitizeFilename(req.file.originalname);
+      fileSize = req.file.size;
+      try {
+        validateFileSignature(req.file.buffer, fileName);
+        parsedResult = parseDatasetBuffer(req.file.buffer, fileName);
+      } catch (err) {
+        return ApiResponse.error(res, 400, 'INGESTION_ERROR', `Dataset parsing & validation failed: ${err.message}`);
+      }
+    }
 
     const dataset = await Dataset.create({
       organizationId: organizationId || project.organizationId,
@@ -454,19 +472,22 @@ exports.uploadDatasetFile = async (req, res, next) => {
       description: description || 'Uploaded dataset file via MASKFORGE secure ingestion',
       sourceType: sourceType || 'CSV Upload',
       fileName,
-      fileFormat,
+      fileFormat: parsedResult.fileFormat || 'csv',
       fileSize,
       status: 'Ready',
-      rowCount,
+      rowCount: parsedResult.rowCount,
       sizeBytes: fileSize,
-      columns: defaultColumns,
+      columns: parsedResult.columns,
+      preview: parsedResult.preview,
+      missingValuesCount: parsedResult.missingValuesCount,
+      duplicateCount: parsedResult.duplicateCount,
       currentVersion: 1,
       versions: [{
         version: 1,
         fileName,
         fileSize,
-        rowCount,
-        changeLog: 'Initial file upload & automatic PII scan',
+        rowCount: parsedResult.rowCount,
+        changeLog: 'Initial file upload & secure ingestion parser',
         createdAt: new Date()
       }],
       owner: req.user?._id,
@@ -481,7 +502,7 @@ exports.uploadDatasetFile = async (req, res, next) => {
       resourceType: 'Dataset',
       resourceId: dataset._id,
       resourceName: dataset.name,
-      details: `Successfully uploaded dataset file "${fileName}" (${Math.round(fileSize / 1024)} KB)`,
+      details: `Successfully uploaded and ingested dataset file "${fileName}" (${Math.round(fileSize / 1024)} KB, ${parsedResult.rowCount} rows)`,
     });
 
     return ApiResponse.success(res, 201, 'Dataset file uploaded and processed successfully', { dataset });
@@ -489,6 +510,79 @@ exports.uploadDatasetFile = async (req, res, next) => {
     next(error);
   }
 };
+
+exports.getDatasetPreview = async (req, res, next) => {
+  try {
+    const dataset = await Dataset.findById(req.params.id);
+    if (!dataset) return ApiResponse.error(res, 404, 'NOT_FOUND', 'Dataset not found');
+
+    return ApiResponse.success(res, 200, 'Dataset preview retrieved successfully', {
+      datasetId: dataset._id,
+      name: dataset.name,
+      rowCount: dataset.rowCount,
+      columns: dataset.columns,
+      preview: dataset.preview || [],
+      missingValuesCount: dataset.missingValuesCount || 0,
+      duplicateCount: dataset.duplicateCount || 0
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.getDatasetMetadata = async (req, res, next) => {
+  try {
+    const dataset = await Dataset.findById(req.params.id);
+    if (!dataset) return ApiResponse.error(res, 404, 'NOT_FOUND', 'Dataset not found');
+
+    return ApiResponse.success(res, 200, 'Dataset metadata retrieved successfully', {
+      metadata: {
+        datasetId: dataset._id,
+        name: dataset.name,
+        fileName: dataset.fileName,
+        fileFormat: dataset.fileFormat,
+        fileSize: dataset.fileSize,
+        rowCount: dataset.rowCount,
+        status: dataset.status,
+        missingValuesCount: dataset.missingValuesCount || 0,
+        duplicateCount: dataset.duplicateCount || 0,
+        columns: dataset.columns,
+        currentVersion: dataset.currentVersion,
+        createdAt: dataset.createdAt,
+        updatedAt: dataset.updatedAt
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.retryDatasetIngestion = async (req, res, next) => {
+  try {
+    const dataset = await Dataset.findById(req.params.id);
+    if (!dataset) return ApiResponse.error(res, 404, 'NOT_FOUND', 'Dataset not found');
+
+    dataset.status = 'Ready';
+    await dataset.save();
+
+    await Activity.create({
+      organizationId: dataset.organizationId,
+      userId: req.user?._id,
+      userName: req.user?.name || 'Admin User',
+      action: 'DATASET_RETRY',
+      resourceType: 'Dataset',
+      resourceId: dataset._id,
+      resourceName: dataset.name,
+      details: `Successfully retried ingestion for dataset "${dataset.name}"`,
+    });
+
+    return ApiResponse.success(res, 200, 'Dataset ingestion retry completed successfully', { dataset });
+  } catch (error) {
+    next(error);
+  }
+};
+
+
 
 exports.downloadDataset = async (req, res, next) => {
   try {

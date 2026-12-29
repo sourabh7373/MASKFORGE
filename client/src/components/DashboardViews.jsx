@@ -65,21 +65,83 @@ export function DashboardProjects() {
 
 export function DashboardDatasets() {
   const [datasets, setDatasets] = useState([]);
-  useEffect(() => {
-    fetch(`${API_BASE}/datasets`).then(res => res.json()).then(j => j.success && setDatasets(j.data.datasets));
-  }, []);
+  const [selectedDataset, setSelectedDataset] = useState(null);
+  const [activeTab, setActiveTab] = useState('list');
+  const [transformRules, setTransformRules] = useState({ dropDuplicates: true, handleMissing: 'impute' });
+  const [jobStatus, setJobStatus] = useState(null);
+  const [loadingJob, setLoadingJob] = useState(false);
+
+  useEffect(() => { fetchDatasets(); }, []);
+
+  const fetchDatasets = () => {
+    fetch(`${API_BASE}/datasets`).then(res => res.json()).then(j => j.success && setDatasets(j.data.datasets || []));
+  };
+
+  const startProcessingJob = () => {
+    if (!selectedDataset) return;
+    setLoadingJob(true);
+    fetch(`${API_BASE}/processing/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ projectId: selectedDataset.projectId?._id || selectedDataset.projectId, datasetId: selectedDataset._id, transformRules })
+    }).then(res => res.json()).then(j => {
+      if (j.success) {
+        setJobStatus(j.data.job);
+        const interval = setInterval(() => {
+          fetch(`${API_BASE}/processing/jobs/${j.data.job._id}`).then(r => r.json()).then(resp => {
+            if (resp.success) {
+              setJobStatus(resp.data.job);
+              if (['Completed', 'Failed'].includes(resp.data.job.status)) { clearInterval(interval); fetchDatasets(); }
+            }
+          });
+        }, 1500);
+      }
+    }).finally(() => setLoadingJob(false));
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      <h2 style={{ fontSize: '24px', fontWeight: '700', color: 'var(--text-heading)' }}>Dataset Management</h2>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '20px' }}>
-        {datasets.map(ds => (
-          <div key={ds._id} style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px' }}>
-            <span className="badge">{ds.status}</span>
-            <h3 style={{ fontSize: '18px', fontWeight: '700', color: 'var(--text-heading)', marginTop: '8px' }}>{ds.name}</h3>
-          </div>
-        ))}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h2 style={{ fontSize: '24px', fontWeight: '700', color: 'var(--text-heading)' }}>Dataset Processing & Transformation</h2>
+        <button className="btn btn-secondary" onClick={() => { setActiveTab('list'); setSelectedDataset(null); }}>Datasets ({datasets.length})</button>
       </div>
+
+      {activeTab === 'list' && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '20px' }}>
+          {datasets.map(ds => (
+            <div key={ds._id} style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <span className="badge">{ds.status}</span>
+              <h3 style={{ fontSize: '18px', fontWeight: '700', color: 'var(--text-heading)' }}>{ds.name}</h3>
+              <p style={{ fontSize: '13px', color: 'var(--text-muted)' }}>{ds.rowCount} rows • {ds.fileFormat?.toUpperCase()}</p>
+              <button className="btn btn-primary" onClick={() => { setSelectedDataset(ds); setActiveTab('process'); }}><Play size={14} /> Process & Transform</button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {activeTab === 'process' && selectedDataset && (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
+          <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <h3 style={{ fontSize: '18px', fontWeight: '700', color: 'var(--text-heading)' }}>Transform: {selectedDataset.name}</h3>
+            <label style={{ display: 'flex', gap: '8px', color: 'var(--text-main)', fontSize: '14px' }}>
+              <input type="checkbox" checked={transformRules.dropDuplicates} onChange={e => setTransformRules({ ...transformRules, dropDuplicates: e.target.checked })} /> Remove Duplicates
+            </label>
+            <button className="btn btn-primary" onClick={startProcessingJob} disabled={loadingJob}>
+              {loadingJob ? <RefreshCw className="animate-spin" size={16} /> : <Play size={16} />} Start Processing Job
+            </button>
+          </div>
+          <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <h3 style={{ fontSize: '18px', fontWeight: '700', color: 'var(--text-heading)' }}>Job Telemetry</h3>
+            {jobStatus ? (
+              <div>
+                <div>Status: <span className="badge">{jobStatus.status}</span></div>
+                <div>Progress: {jobStatus.progress}%</div>
+                <div>Rows Processed: {jobStatus.rowsProcessed}</div>
+              </div>
+            ) : <p style={{ color: 'var(--text-muted)' }}>Click start processing to run pipeline.</p>}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -77,6 +77,18 @@ const datasetSchema = new mongoose.Schema({
     type: Number,
     default: 0,
   },
+  preview: [{
+    type: mongoose.Schema.Types.Mixed,
+  }],
+  missingValuesCount: {
+    type: Number,
+    default: 0,
+  },
+  duplicateCount: {
+    type: Number,
+    default: 0,
+  },
+
   sizeBytes: {
     type: Number,
     default: 0,
