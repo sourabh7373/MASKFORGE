@@ -54,6 +54,8 @@ app.use('/api/v1', organizationRoutes);
 app.use('/api/v1', systemRoutes);
 const authRoutes = require('./routes/authRoutes');
 app.use('/api/v1', authRoutes);
+const userManagementRoutes = require('./routes/userManagementRoutes');
+app.use('/api/v1', userManagementRoutes);
 
 
 // Root Endpoint
