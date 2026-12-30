@@ -514,9 +514,13 @@ export function DashboardTeam() {
     const token = localStorage.getItem('maskforge_token');
     const userObj = JSON.parse(localStorage.getItem('maskforge_user') || '{}');
     const orgId = userObj.organizationId || (userObj.organizations && userObj.organizations[0]?.organizationId?._id) || (userObj.organizations && userObj.organizations[0]?.organizationId) || '';
-    if (!orgId) { setLoading(false); return; }
-    fetch(`${API_BASE}/organizations/${orgId}/members`, {
-      headers: { ...(token ? { 'Authorization': `Bearer ${token}` } : {}), 'X-Organization-ID': orgId }
+    
+    // Fallback: If still missing, check if the user has organizations and pick the first one
+    const activeOrgId = orgId || (userObj.organizations && userObj.organizations.length > 0 ? (userObj.organizations[0].organizationId?._id || userObj.organizations[0].organizationId) : '');
+    
+    if (!activeOrgId) { setLoading(false); return; }
+    fetch(`${API_BASE}/organizations/${activeOrgId}/members`, {
+      headers: { ...(token ? { 'Authorization': `Bearer ${token}` } : {}), 'X-Organization-ID': activeOrgId }
     })
       .then(res => res.json())
       .then(j => {
@@ -557,10 +561,19 @@ export function DashboardTeam() {
     const token = localStorage.getItem('maskforge_token');
     const userObj = JSON.parse(localStorage.getItem('maskforge_user') || '{}');
     const orgId = userObj.organizationId || (userObj.organizations && userObj.organizations[0]?.organizationId?._id) || (userObj.organizations && userObj.organizations[0]?.organizationId) || '';
+    
+    // Fallback: If still missing, check if the user has organizations and pick the first one
+    const activeOrgId = orgId || (userObj.organizations && userObj.organizations.length > 0 ? (userObj.organizations[0].organizationId?._id || userObj.organizations[0].organizationId) : '');
+    
+    if (!activeOrgId) {
+      setError('Organization context is missing.');
+      setSubmitting(false);
+      return;
+    }
 
-    fetch(`${API_BASE}/organizations/${orgId}/invite`, {
+    fetch(`${API_BASE}/organizations/${activeOrgId}/invite`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(token ? { 'Authorization': `Bearer ${token}` } : {}), 'X-Organization-ID': orgId },
+      headers: { 'Content-Type': 'application/json', ...(token ? { 'Authorization': `Bearer ${token}` } : {}), 'X-Organization-ID': activeOrgId },
       body: JSON.stringify({ email: formData.email.trim(), role: formData.role })
     })
       .then(res => res.json())
@@ -678,9 +691,10 @@ export function DashboardTeam() {
                   onChange={e => setFormData({ ...formData, role: e.target.value })}
                   style={{ padding: '10px 14px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-primary)', color: 'var(--text-heading)' }}
                 >
-                  <option value="Owner / Admin">Owner / Admin</option>
-                  <option value="Security Engineer">Security Engineer</option>
-                  <option value="Developer">Developer</option>
+                  <option value="Owner">Owner</option>
+                  <option value="Admin">Admin</option>
+                  <option value="Manager">Manager</option>
+                  <option value="Member">Member</option>
                 </select>
               </div>
 

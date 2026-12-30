@@ -1,4 +1,8 @@
 import { DashboardDatasets, DashboardTeam, DashboardProjects } from './components/DashboardViews';
+import { PipelineWizard } from './components/PipelineWizard';
+const API_BASE = '/api/v1';
+
+
 
 import React, { useState, useEffect } from 'react';
 import { Routes, Route, useNavigate, Link, useLocation } from 'react-router-dom';
@@ -9,7 +13,7 @@ import {
   FileText, Plus, Trash2, AlertCircle
 } from 'lucide-react';
 
-export default function App() {
+export function App() {
   const [theme, setTheme] = useState('dark');
   const [user, setUser] = useState(null);
   const [loadingAuth, setLoadingAuth] = useState(true);
@@ -447,29 +451,22 @@ function AuthPage({ mode, onLogin, theme, toggleTheme }) {
     setError(null);
 
     try {
-      setTimeout(() => {
-        if (!email || !password || (!isLogin && !name)) {
-          setError('Please fill in all required fields.');
-          setLoading(false);
-          return;
-        }
+      const response = await fetch(`${API_BASE}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password })
+      });
+      const data = await response.json();
 
-        const mockUser = {
-          id: 'usr_' + Math.random().toString(36).substr(2, 9),
-          name: isLogin ? email.split('@')[0] : name,
-          email: email,
-          role: 'Admin',
-          plan: 'Professional Team',
-          createdAt: new Date().toISOString()
-        };
-        const mockToken = 'jwt_mf_token_' + Math.random().toString(36).substr(2, 16);
-
-        onLogin(mockUser, mockToken);
+      if (data.success) {
+        onLogin(data.data.user, data.data.token);
         navigate('/dashboard');
-        setLoading(false);
-      }, 800);
+      } else {
+        setError(data.error?.message || 'Authentication failed.');
+      }
     } catch (err) {
-      setError('Authentication failed. Please check your credentials.');
+      setError('Network error. Please try again.');
+    } finally {
       setLoading(false);
     }
   };
@@ -614,10 +611,10 @@ function DashboardLayout({ user, onLogout, theme, toggleTheme }) {
         <div style={{ padding: '16px', borderTop: '1px solid var(--border-color)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '12px', background: 'var(--bg-primary)', borderRadius: '10px', marginBottom: '12px' }}>
             <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: 'var(--accent-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: '700' }}>
-              {user.name.charAt(0).toUpperCase()}
+              { (user?.firstName || user?.name || user?.email || 'U').charAt(0).toUpperCase() }
             </div>
             <div style={{ overflow: 'hidden', flex: 1 }}>
-              <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text-heading)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{user.name}</div>
+              <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text-heading)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{user.name || `${user.firstName || ''} ${user.lastName || ''}`.trim()}</div>
               <div style={{ fontSize: '12px', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{user.email}</div>
             </div>
           </div>
@@ -663,6 +660,7 @@ function DashboardLayout({ user, onLogout, theme, toggleTheme }) {
 }
 
 function DashboardOverview({ user }) {
+  const [showPipelineModal, setShowPipelineModal] = useState(false);
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '28px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
@@ -670,9 +668,10 @@ function DashboardOverview({ user }) {
           <h2 style={{ fontSize: '24px', fontWeight: '700', color: 'var(--text-heading)', marginBottom: '4px' }}>Welcome back, {user.name}! 👋</h2>
           <p style={{ color: 'var(--text-muted)', fontSize: '15px' }}>Here is your real-time telemetry and pipeline performance overview.</p>
         </div>
-        <button className="btn btn-primary" onClick={() => alert('New Pipeline wizard initialized!')}>
+        <button className="btn btn-primary" onClick={() => setShowPipelineModal(true)}>
           <Plus size={16} /> New Pipeline
         </button>
+        {showPipelineModal && <PipelineWizard onClose={() => setShowPipelineModal(false)} />}
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '20px' }}>
