@@ -507,20 +507,16 @@ export function DashboardTeam() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
-  const [formData, setFormData] = useState({ fullName: '', email: '', role: 'Developer' });
+  const [formData, setFormData] = useState({ fullName: '', email: '', role: 'Team Member' });
 
   const fetchTeam = () => {
     setLoading(true);
     const token = localStorage.getItem('maskforge_token');
     const userObj = JSON.parse(localStorage.getItem('maskforge_user') || '{}');
     const orgId = userObj.organizationId || (userObj.organizations && userObj.organizations[0]?.organizationId?._id) || (userObj.organizations && userObj.organizations[0]?.organizationId) || '';
-    
-    // Fallback: If still missing, check if the user has organizations and pick the first one
-    const activeOrgId = orgId || (userObj.organizations && userObj.organizations.length > 0 ? (userObj.organizations[0].organizationId?._id || userObj.organizations[0].organizationId) : '');
-    
-    if (!activeOrgId) { setLoading(false); return; }
-    fetch(`${API_BASE}/organizations/${activeOrgId}/members`, {
-      headers: { ...(token ? { 'Authorization': `Bearer ${token}` } : {}), 'X-Organization-ID': activeOrgId }
+    if (!orgId) { setLoading(false); return; }
+    fetch(`${API_BASE}/organizations/${orgId}/members`, {
+      headers: { ...(token ? { 'Authorization': `Bearer ${token}` } : {}), 'X-Organization-ID': orgId }
     })
       .then(res => res.json())
       .then(j => {
@@ -536,7 +532,7 @@ export function DashboardTeam() {
   useEffect(() => { fetchTeam(); }, []);
 
   const handleOpenModal = () => {
-    setFormData({ fullName: '', email: '', role: 'Developer' });
+    setFormData({ fullName: '', email: '', role: 'Team Member' });
     setError('');
     setShowModal(true);
   };
@@ -561,19 +557,16 @@ export function DashboardTeam() {
     const token = localStorage.getItem('maskforge_token');
     const userObj = JSON.parse(localStorage.getItem('maskforge_user') || '{}');
     const orgId = userObj.organizationId || (userObj.organizations && userObj.organizations[0]?.organizationId?._id) || (userObj.organizations && userObj.organizations[0]?.organizationId) || '';
-    
-    // Fallback: If still missing, check if the user has organizations and pick the first one
-    const activeOrgId = orgId || (userObj.organizations && userObj.organizations.length > 0 ? (userObj.organizations[0].organizationId?._id || userObj.organizations[0].organizationId) : '');
-    
-    if (!activeOrgId) {
-      setError('Organization context is missing.');
+
+    if (!orgId) {
+      setError('Active organization context is missing. Please select or create an organization.');
       setSubmitting(false);
       return;
     }
 
-    fetch(`${API_BASE}/organizations/${activeOrgId}/invite`, {
+    fetch(`${API_BASE}/organizations/${orgId}/invite`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(token ? { 'Authorization': `Bearer ${token}` } : {}), 'X-Organization-ID': activeOrgId },
+      headers: { 'Content-Type': 'application/json', ...(token ? { 'Authorization': `Bearer ${token}` } : {}), 'X-Organization-ID': orgId },
       body: JSON.stringify({ email: formData.email.trim(), role: formData.role })
     })
       .then(res => res.json())
@@ -691,10 +684,9 @@ export function DashboardTeam() {
                   onChange={e => setFormData({ ...formData, role: e.target.value })}
                   style={{ padding: '10px 14px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-primary)', color: 'var(--text-heading)' }}
                 >
-                  <option value="Owner">Owner</option>
-                  <option value="Admin">Admin</option>
+                  <option value="Organization Admin">Organization Admin</option>
                   <option value="Manager">Manager</option>
-                  <option value="Member">Member</option>
+                  <option value="Team Member">Team Member</option>
                 </select>
               </div>
 

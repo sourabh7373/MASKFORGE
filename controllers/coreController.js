@@ -675,6 +675,14 @@ exports.startProcessingJob = async (req, res, next) => {
     const dataset = await Dataset.findById(datasetId);
     if (!dataset) return ApiResponse.error(res, 404, 'NOT_FOUND', 'Dataset not found for processing');
 
+    // Use dataset's projectId if not provided in the request body
+    const finalProjectId = projectId || dataset.projectId;
+    if (!finalProjectId) {
+      return ApiResponse.error(res, 400, 'VALIDATION_ERROR', 'Project ID is required', [
+        { field: 'projectId', message: 'Project ID is required for this dataset' }
+      ]);
+    }
+
     // Check if there is already an active job for this dataset to prevent duplicate jobs
     let job = await ProcessingJob.findOne({ datasetId, status: { $in: ['Queued', 'Validating', 'Processing'] } });
     if (job) {
@@ -683,7 +691,7 @@ exports.startProcessingJob = async (req, res, next) => {
 
     job = await ProcessingJob.create({
       organizationId: organizationId || dataset.organizationId,
-      projectId,
+      projectId: finalProjectId,
       datasetId,
       status: 'Processing',
       progress: 25,
