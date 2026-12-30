@@ -507,7 +507,7 @@ export function DashboardTeam() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
-  const [formData, setFormData] = useState({ fullName: '', email: '', role: 'Developer' });
+  const [formData, setFormData] = useState({ fullName: '', email: '', role: 'Team Member' });
 
   const fetchTeam = () => {
     setLoading(true);
@@ -532,7 +532,7 @@ export function DashboardTeam() {
   useEffect(() => { fetchTeam(); }, []);
 
   const handleOpenModal = () => {
-    setFormData({ fullName: '', email: '', role: 'Developer' });
+    setFormData({ fullName: '', email: '', role: 'Team Member' });
     setError('');
     setShowModal(true);
   };
@@ -557,6 +557,12 @@ export function DashboardTeam() {
     const token = localStorage.getItem('maskforge_token');
     const userObj = JSON.parse(localStorage.getItem('maskforge_user') || '{}');
     const orgId = userObj.organizationId || (userObj.organizations && userObj.organizations[0]?.organizationId?._id) || (userObj.organizations && userObj.organizations[0]?.organizationId) || '';
+
+    if (!orgId) {
+      setError('Active organization context is missing. Please select or create an organization.');
+      setSubmitting(false);
+      return;
+    }
 
     fetch(`${API_BASE}/organizations/${orgId}/invite`, {
       method: 'POST',
@@ -678,9 +684,9 @@ export function DashboardTeam() {
                   onChange={e => setFormData({ ...formData, role: e.target.value })}
                   style={{ padding: '10px 14px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-primary)', color: 'var(--text-heading)' }}
                 >
-                  <option value="Owner / Admin">Owner / Admin</option>
-                  <option value="Security Engineer">Security Engineer</option>
-                  <option value="Developer">Developer</option>
+                  <option value="Organization Admin">Organization Admin</option>
+                  <option value="Manager">Manager</option>
+                  <option value="Team Member">Team Member</option>
                 </select>
               </div>
 

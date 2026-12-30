@@ -447,29 +447,27 @@ function AuthPage({ mode, onLogin, theme, toggleTheme }) {
     setError(null);
 
     try {
-      setTimeout(() => {
-        if (!email || !password || (!isLogin && !name)) {
-          setError('Please fill in all required fields.');
-          setLoading(false);
-          return;
-        }
+      const endpoint = isLogin ? '/api/v1/auth/login' : '/api/v1/auth/register';
+      const payload = isLogin ? { email, password } : { firstName: name.split(' ')[0] || name, lastName: name.split(' ').slice(1).join(' ') || 'User', email, password, organizationName: `${name.split(' ')[0] || name}'s Organization` };
 
-        const mockUser = {
-          id: 'usr_' + Math.random().toString(36).substr(2, 9),
-          name: isLogin ? email.split('@')[0] : name,
-          email: email,
-          role: 'Admin',
-          plan: 'Professional Team',
-          createdAt: new Date().toISOString()
-        };
-        const mockToken = 'jwt_mf_token_' + Math.random().toString(36).substr(2, 16);
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
 
-        onLogin(mockUser, mockToken);
+      if (data.success) {
+        const userObj = data.data.user;
+        const token = data.data.token;
+        onLogin(userObj, token);
         navigate('/dashboard');
-        setLoading(false);
-      }, 800);
+      } else {
+        setError(data.error?.message || data.message || 'Authentication failed.');
+      }
     } catch (err) {
-      setError('Authentication failed. Please check your credentials.');
+      setError('Network error during authentication.');
+    } finally {
       setLoading(false);
     }
   };
@@ -574,10 +572,17 @@ function DashboardLayout({ user, onLogout, theme, toggleTheme }) {
   ];
 
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', backgroundColor: 'var(--bg-primary)' }}>
-      <aside style={{ 
-        width: 'var(--sidebar-width)', backgroundColor: 'var(--bg-secondary)', borderRight: '1px solid var(--border-color)',
-        display: 'flex', flexDirection: 'column', position: 'fixed', top: 0, bottom: 0, left: 0, zIndex: 50
+    <div style={{ display: 'flex', minHeight: '100vh', backgroundColor: 'var(--bg-primary)', position: 'relative' }}>
+      <div 
+        onClick={() => setSidebarOpen(false)}
+        className={`sidebar-overlay ${sidebarOpen ? 'open' : ''}`}
+        style={{ display: 'none', position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 45 }}
+      />
+
+      <aside className={`dashboard-sidebar ${sidebarOpen ? 'open' : ''}`} style={{ 
+        width: 'var(--sidebar-width)', minWidth: 'var(--sidebar-width)', backgroundColor: 'var(--bg-secondary)', borderRight: '1px solid var(--border-color)',
+        display: 'flex', flexDirection: 'column', position: 'fixed', top: 0, bottom: 0, left: 0, zIndex: 50,
+        boxSizing: 'border-box', transition: 'transform 0.3s ease'
       }}>
         <div style={{ padding: '24px', display: 'flex', alignItems: 'center', gap: '12px', borderBottom: '1px solid var(--border-color)' }}>
           <div style={{ width: '36px', height: '36px', borderRadius: '8px', background: 'var(--accent-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff' }}>
@@ -586,7 +591,7 @@ function DashboardLayout({ user, onLogout, theme, toggleTheme }) {
           <span style={{ fontSize: '18px', fontWeight: '800', color: 'var(--text-heading)' }}>MASKFORGE</span>
         </div>
 
-        <div style={{ padding: '20px 16px', display: 'flex', flexDirection: 'column', gap: '6px', flex: 1 }}>
+        <div style={{ padding: '20px 16px', display: 'flex', flexDirection: 'column', gap: '6px', flex: 1, overflowY: 'auto' }}>
           <div style={{ fontSize: '11px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', padding: '0 12px 8px' }}>
             Main Menu
           </div>
@@ -596,6 +601,7 @@ function DashboardLayout({ user, onLogout, theme, toggleTheme }) {
               <Link 
                 key={idx} 
                 to={item.path}
+                onClick={() => setSidebarOpen(false)}
                 style={{ 
                   display: 'flex', alignItems: 'center', gap: '12px', padding: '12px 16px', borderRadius: '10px',
                   fontSize: '15px', fontWeight: active ? '600' : '500', 
@@ -614,10 +620,10 @@ function DashboardLayout({ user, onLogout, theme, toggleTheme }) {
         <div style={{ padding: '16px', borderTop: '1px solid var(--border-color)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '12px', background: 'var(--bg-primary)', borderRadius: '10px', marginBottom: '12px' }}>
             <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: 'var(--accent-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: '700' }}>
-              {user.name.charAt(0).toUpperCase()}
+              {(user?.name || user?.firstName || user?.email || 'U').charAt(0).toUpperCase()}
             </div>
             <div style={{ overflow: 'hidden', flex: 1 }}>
-              <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text-heading)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{user.name}</div>
+              <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text-heading)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{user?.name || user?.firstName || user?.email || 'User'}</div>
               <div style={{ fontSize: '12px', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{user.email}</div>
             </div>
           </div>
@@ -627,14 +633,25 @@ function DashboardLayout({ user, onLogout, theme, toggleTheme }) {
         </div>
       </aside>
 
-      <div style={{ flex: 1, marginLeft: 'var(--sidebar-width)', display: 'flex', flexDirection: 'column' }}>
+      <div className="dashboard-main-content" style={{ flex: 1, marginLeft: 'var(--sidebar-width)', width: 'calc(100% - var(--sidebar-width))', minWidth: 0, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', overflowX: 'hidden' }}>
         <header style={{ 
           height: '70px', backgroundColor: 'var(--bg-secondary)', borderBottom: '1px solid var(--border-color)',
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 32px', position: 'sticky', top: 0, zIndex: 40
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 32px', position: 'sticky', top: 0, zIndex: 40,
+          boxSizing: 'border-box'
         }}>
-          <h1 style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-heading)', margin: 0 }}>
-            {navItems.find(n => n.path === location.pathname)?.label || 'Dashboard'}
-          </h1>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+            <button 
+              onClick={() => setSidebarOpen(!sidebarOpen)} 
+              className="btn btn-secondary mobile-menu-btn" 
+              style={{ display: 'none', padding: '8px', borderRadius: '8px', alignItems: 'center', justifyContent: 'center' }}
+              title="Toggle Sidebar"
+            >
+              <Menu size={20} />
+            </button>
+            <h1 style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-heading)', margin: 0 }}>
+              {navItems.find(n => n.path === location.pathname)?.label || 'Dashboard'}
+            </h1>
+          </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
             <button onClick={toggleTheme} className="btn btn-secondary" style={{ padding: '8px 12px', borderRadius: '8px' }} title="Toggle Theme">
@@ -646,7 +663,7 @@ function DashboardLayout({ user, onLogout, theme, toggleTheme }) {
           </div>
         </header>
 
-        <main style={{ padding: '32px', flex: 1 }}>
+        <main style={{ padding: '32px', flex: 1, minWidth: 0, boxSizing: 'border-box' }}>
           <Routes>
             <Route path="/" element={<DashboardOverview user={user} />} />
             <Route path="/projects" element={<DashboardProjects />} />
@@ -663,34 +680,250 @@ function DashboardLayout({ user, onLogout, theme, toggleTheme }) {
 }
 
 function DashboardOverview({ user }) {
+const API_BASE = '/api/v1';
+
+  const [showNewPipelineModal, setShowNewPipelineModal] = useState(false);
+  const [pipelineName, setPipelineName] = useState('');
+  const [pipelineDescription, setPipelineDescription] = useState('');
+  const [pipelineStages, setPipelineStages] = useState([
+    { id: 'stage_1', name: 'Sensitive Data Discovery', type: 'Discovery', enabled: true },
+    { id: 'stage_2', name: 'Intelligent Data Masking', type: 'Masking', enabled: true },
+    { id: 'stage_3', name: 'Quality Validation & Audit', type: 'Validation', enabled: true }
+  ]);
+  const [newStageName, setNewStageName] = useState('');
+  const [newStageType, setNewStageType] = useState('Masking');
+  const [isDefaultPipeline, setIsDefaultPipeline] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
+
+  const handleAddStage = () => {
+    if (!newStageName.trim()) return;
+    setPipelineStages([
+      ...pipelineStages,
+      { id: 'stage_' + Date.now(), name: newStageName.trim(), type: newStageType, enabled: true }
+    ]);
+    setNewStageName('');
+  };
+
+  const handleRemoveStage = (id) => {
+    if (pipelineStages.length <= 1) {
+      setError('A pipeline must contain at least one stage.');
+      return;
+    }
+    setError('');
+    setPipelineStages(pipelineStages.filter(s => s.id !== id));
+  };
+
+  const handleMoveStage = (index, direction) => {
+    const newStages = [...pipelineStages];
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= newStages.length) return;
+    const temp = newStages[index];
+    newStages[index] = newStages[targetIndex];
+    newStages[targetIndex] = temp;
+    setPipelineStages(newStages);
+  };
+
+  const handleCreatePipeline = (e) => {
+    e.preventDefault();
+    if (!pipelineName.trim()) {
+      setError('Pipeline Name is required.');
+      return;
+    }
+    if (pipelineStages.length === 0) {
+      setError('At least one pipeline stage is required.');
+      return;
+    }
+
+    setSubmitting(true);
+    setError('');
+
+    const token = localStorage.getItem('maskforge_token');
+    const currentUser = JSON.parse(localStorage.getItem('maskforge_user') || '{}');
+    const orgId = currentUser.organizationId || '';
+
+    // Reusing existing project / pipeline creation backend API endpoint POST /api/v1/projects
+    fetch(`${API_BASE}/projects`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+        ...(orgId ? { 'x-organization-id': orgId } : {})
+      },
+      body: JSON.stringify({
+        name: pipelineName.trim(),
+        description: pipelineDescription.trim() || 'Created via New Pipeline wizard',
+        status: 'Active',
+        environment: isDefaultPipeline ? 'Production' : 'Development',
+        tags: pipelineStages.map(s => s.name)
+      })
+    })
+      .then(res => res.json())
+      .then(j => {
+        if (j.success) {
+          setSuccessMsg('Pipeline created successfully and registered in pipeline management!');
+          setTimeout(() => setSuccessMsg(''), 4000);
+          setShowNewPipelineModal(false);
+          setPipelineName('');
+          setPipelineDescription('');
+          setPipelineStages([
+            { id: 'stage_1', name: 'Sensitive Data Discovery', type: 'Discovery', enabled: true },
+            { id: 'stage_2', name: 'Intelligent Data Masking', type: 'Masking', enabled: true },
+            { id: 'stage_3', name: 'Quality Validation & Audit', type: 'Validation', enabled: true }
+          ]);
+          setIsDefaultPipeline(true);
+        } else {
+          setError(j.error?.message || 'Failed to create pipeline');
+        }
+      })
+      .catch(err => setError(err.message || 'Network error'))
+      .finally(() => setSubmitting(false));
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '28px' }}>
+      {successMsg && (
+        <div style={{ background: 'rgba(16, 185, 129, 0.1)', border: '1px solid #10b981', color: '#10b981', padding: '12px 16px', borderRadius: '8px', fontSize: '14px', fontWeight: '500' }}>
+          ✓ {successMsg}
+        </div>
+      )}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
         <div>
           <h2 style={{ fontSize: '24px', fontWeight: '700', color: 'var(--text-heading)', marginBottom: '4px' }}>Welcome back, {user.name}! 👋</h2>
           <p style={{ color: 'var(--text-muted)', fontSize: '15px' }}>Here is your real-time telemetry and pipeline performance overview.</p>
         </div>
-        <button className="btn btn-primary" onClick={() => alert('New Pipeline wizard initialized!')}>
+        <button className="btn btn-primary" onClick={() => {
+          setError('');
+          setPipelineName('');
+          setPipelineDescription('');
+          setShowNewPipelineModal(true);
+        }}>
           <Plus size={16} /> New Pipeline
         </button>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '20px' }}>
-        {[
-          { title: "Total Records Masked", value: "2,491,840", change: "+14.2% this week", icon: <Shield size={20} style={{ color: 'var(--accent-primary)' }} /> },
-          { title: "Active Pipelines", value: "8 / 10", change: "99.9% health status", icon: <Layers size={20} style={{ color: 'var(--success)' }} /> },
-          { title: "PII Leakage Prevented", value: "100%", change: "Zero incidents detected", icon: <Lock size={20} style={{ color: '#3b82f6' }} /> },
-          { title: "API Latency Overhead", value: "0.82 ms", change: "-0.15ms optimized", icon: <Activity size={20} style={{ color: '#ec4899' }} /> }
-        ].map((stat, idx) => (
-          <div key={idx} style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px', display: 'flex', flexDirection: 'column', gap: '12px', boxShadow: 'var(--shadow-lg)' }}>
+      {showNewPipelineModal && (
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '20px' }}>
+          <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '32px', width: '100%', maxWidth: '650px', maxHeight: '90vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '20px', boxShadow: 'var(--shadow-lg)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text-muted)' }}>{stat.title}</span>
-              <div style={{ padding: '8px', background: 'var(--bg-primary)', borderRadius: '8px', border: '1px solid var(--border-color)' }}>{stat.icon}</div>
+              <h3 style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-heading)' }}>New Pipeline Creation Wizard</h3>
+              <button onClick={() => setShowNewPipelineModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}>
+                <X size={20} />
+              </button>
             </div>
-            <div style={{ fontSize: '28px', fontWeight: '800', color: 'var(--text-heading)' }}>{stat.value}</div>
-            <div style={{ fontSize: '13px', color: 'var(--success)', fontWeight: '500' }}>{stat.change}</div>
+
+            {error && (
+              <div style={{ background: 'rgba(239, 68, 68, 0.1)', border: '1px solid #ef4444', color: '#ef4444', padding: '10px 14px', borderRadius: '8px', fontSize: '14px', fontWeight: '500' }}>
+                ✕ {error}
+              </div>
+            )}
+
+            <form onSubmit={handleCreatePipeline} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <label style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text-heading)' }}>Pipeline Name *</label>
+                <input 
+                  type="text" 
+                  value={pipelineName} 
+                  onChange={e => setPipelineName(e.target.value)} 
+                  placeholder="e.g. Customer Vault Data Synchronization" 
+                  required
+                  style={{ padding: '10px 14px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-primary)', color: 'var(--text-heading)', fontSize: '14px' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <label style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text-heading)' }}>Description (Optional)</label>
+                <textarea 
+                  value={pipelineDescription} 
+                  onChange={e => setPipelineDescription(e.target.value)} 
+                  placeholder="Describe the data privacy workflow scope and target secure store..."
+                  rows={2}
+                  style={{ padding: '10px 14px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-primary)', color: 'var(--text-heading)', fontSize: '14px', resize: 'vertical' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <label style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text-heading)' }}>Pipeline Stages ({pipelineStages.length})</label>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {pipelineStages.map((stage, index) => (
+                    <div key={stage.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', background: 'var(--bg-primary)', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <span style={{ fontSize: '12px', fontWeight: '700', padding: '2px 8px', borderRadius: '4px', background: 'var(--accent-primary)', color: '#fff' }}>#{index + 1}</span>
+                        <div>
+                          <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text-heading)' }}>{stage.name}</div>
+                          <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Type: {stage.type}</div>
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <button type="button" onClick={() => handleMoveStage(index, -1)} disabled={index === 0} style={{ padding: '4px 8px', background: 'none', border: '1px solid var(--border-color)', borderRadius: '4px', cursor: index === 0 ? 'not-allowed' : 'pointer', color: 'var(--text-heading)', opacity: index === 0 ? 0.5 : 1 }}>↑</button>
+                        <button type="button" onClick={() => handleMoveStage(index, 1)} disabled={index === pipelineStages.length - 1} style={{ padding: '4px 8px', background: 'none', border: '1px solid var(--border-color)', borderRadius: '4px', cursor: index === pipelineStages.length - 1 ? 'not-allowed' : 'pointer', color: 'var(--text-heading)', opacity: index === pipelineStages.length - 1 ? 0.5 : 1 }}>↓</button>
+                        <button type="button" onClick={() => handleRemoveStage(stage.id)} style={{ padding: '4px 8px', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid #ef4444', borderRadius: '4px', cursor: 'pointer', color: '#ef4444', fontSize: '12px' }}>Remove</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
+                  <input 
+                    type="text" 
+                    value={newStageName} 
+                    onChange={e => setNewStageName(e.target.value)} 
+                    placeholder="New stage name (e.g. Encryption Vault)" 
+                    style={{ flex: 1, padding: '8px 12px', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-primary)', color: 'var(--text-heading)', fontSize: '13px' }}
+                  />
+                  <select 
+                    value={newStageType} 
+                    onChange={e => setNewStageType(e.target.value)}
+                    style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-primary)', color: 'var(--text-heading)', fontSize: '13px' }}
+                  >
+                    <option value="Discovery">Discovery</option>
+                    <option value="Masking">Masking</option>
+                    <option value="Validation">Validation</option>
+                    <option value="Synthetic">Synthetic</option>
+                    <option value="Export">Export</option>
+                  </select>
+                  <button type="button" onClick={handleAddStage} className="btn btn-secondary" style={{ padding: '8px 14px', fontSize: '13px' }}>Add Stage</button>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '12px 14px', background: 'var(--bg-primary)', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+                <input 
+                  type="checkbox" 
+                  id="defaultPipelineToggle" 
+                  checked={isDefaultPipeline} 
+                  onChange={e => setIsDefaultPipeline(e.target.checked)}
+                  style={{ width: '18px', height: '18px', accentColor: 'var(--accent-primary)', cursor: 'pointer' }}
+                />
+                <label htmlFor="defaultPipelineToggle" style={{ fontSize: '14px', fontWeight: '500', color: 'var(--text-heading)', cursor: 'pointer' }}>
+                  Set as Default Production Pipeline for Organization
+                </label>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '8px' }}>
+                <button 
+                  type="button" 
+                  className="btn btn-secondary" 
+                  onClick={() => setShowNewPipelineModal(false)}
+                  disabled={submitting}
+                >
+                  Cancel
+                </button>
+                <button 
+                  type="submit" 
+                  className="btn btn-primary" 
+                  disabled={submitting}
+                >
+                  {submitting ? 'Creating Pipeline...' : 'Create Pipeline'}
+                </button>
+              </div>
+            </form>
           </div>
-        ))}
+        </div>
+      )}
+
+
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '24px' }}>
