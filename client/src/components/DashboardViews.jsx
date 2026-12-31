@@ -507,7 +507,7 @@ export function DashboardTeam() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
-  const [formData, setFormData] = useState({ fullName: '', email: '', role: 'Team Member' });
+  const [formData, setFormData] = useState({ fullName: '', email: '', role: 'Member' });
 
   const fetchTeam = () => {
     setLoading(true);
@@ -532,7 +532,7 @@ export function DashboardTeam() {
   useEffect(() => { fetchTeam(); }, []);
 
   const handleOpenModal = () => {
-    setFormData({ fullName: '', email: '', role: 'Team Member' });
+    setFormData({ fullName: '', email: '', role: 'Member' });
     setError('');
     setShowModal(true);
   };
@@ -684,9 +684,9 @@ export function DashboardTeam() {
                   onChange={e => setFormData({ ...formData, role: e.target.value })}
                   style={{ padding: '10px 14px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-primary)', color: 'var(--text-heading)' }}
                 >
-                  <option value="Organization Admin">Organization Admin</option>
+                  <option value="Admin">Admin</option>
                   <option value="Manager">Manager</option>
-                  <option value="Team Member">Team Member</option>
+                  <option value="Member">Member</option>
                 </select>
               </div>
 
