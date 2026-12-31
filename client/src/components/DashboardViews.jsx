@@ -352,10 +352,70 @@ export function DashboardProjects() {
   );
 }
 
+export function ProfilingSection({ data, loading, error }) {
+  if (loading) return <div style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)' }}><RefreshCw className="animate-spin" size={24} /> Loading profiling...</div>;
+  if (error) return <div style={{ padding: '20px', textAlign: 'center', color: '#ef4444' }}>Error: {error}</div>;
+  if (!data) return <div style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)' }}>No profiling data available.</div>;
+
+  return (
+    <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px', marginTop: '24px' }}>
+      <h3 style={{ fontSize: '18px', fontWeight: '700', color: 'var(--text-heading)' }}>Dataset Profile</h3>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '16px' }}>
+        <div style={{ background: 'var(--bg-primary)', padding: '16px', borderRadius: '8px' }}>
+          <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Total Rows</div>
+          <div style={{ fontSize: '18px', fontWeight: '700' }}>{data.rowCount}</div>
+        </div>
+        <div style={{ background: 'var(--bg-primary)', padding: '16px', borderRadius: '8px' }}>
+          <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Total Columns</div>
+          <div style={{ fontSize: '18px', fontWeight: '700' }}>{data.columnCount}</div>
+        </div>
+        <div style={{ background: 'var(--bg-primary)', padding: '16px', borderRadius: '8px' }}>
+          <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Missing Values</div>
+          <div style={{ fontSize: '18px', fontWeight: '700', color: 'var(--warning)' }}>{data.missingValuesCount}</div>
+        </div>
+        <div style={{ background: 'var(--bg-primary)', padding: '16px', borderRadius: '8px' }}>
+          <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Duplicates</div>
+          <div style={{ fontSize: '18px', fontWeight: '700', color: 'var(--danger)' }}>{data.duplicateCount}</div>
+        </div>
+        <div style={{ background: 'var(--bg-primary)', padding: '16px', borderRadius: '8px' }}>
+          <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Quality Score</div>
+          <div style={{ fontSize: '18px', fontWeight: '700', color: 'var(--success)' }}>{data.qualityScore}%</div>
+        </div>
+      </div>
+      <div>
+        <h4 style={{ fontSize: '14px', fontWeight: '600', marginBottom: '8px' }}>Column Details</h4>
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '14px' }}>
+            <thead>
+              <tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border-color)' }}>
+                <th style={{ padding: '8px' }}>Column</th>
+                <th style={{ padding: '8px' }}>Data Type</th>
+                <th style={{ padding: '8px' }}>Sensitive</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.columns.map((col, i) => (
+                <tr key={i} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                  <td style={{ padding: '8px' }}>{col.columnName}</td>
+                  <td style={{ padding: '8px' }}>{col.dataType}</td>
+                  <td style={{ padding: '8px' }}>{col.isSensitive ? 'Yes' : 'No'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function DashboardDatasets() {
   const [datasets, setDatasets] = useState([]);
   const [projectsList, setProjectsList] = useState([]);
   const [selectedDataset, setSelectedDataset] = useState(null);
+  const [profilingData, setProfilingData] = useState(null);
+  const [loadingProfiling, setLoadingProfiling] = useState(false);
+  const [profilingError, setProfilingError] = useState(null);
   const [activeTab, setActiveTab] = useState('list');
   const [transformRules, setTransformRules] = useState({ dropDuplicates: true, handleMissing: 'impute' });
   const [jobStatus, setJobStatus] = useState(null);
@@ -367,6 +427,14 @@ export function DashboardDatasets() {
     fetchDatasets(); 
     fetchProjects();
   }, [searchQuery, statusFilter]);
+
+  useEffect(() => {
+    if (selectedDataset && selectedDataset._id) {
+      fetchDatasetProfiling(selectedDataset._id);
+    } else {
+      setProfilingData(null);
+    }
+  }, [selectedDataset]);
 
   const fetchDatasets = () => {
     const token = localStorage.getItem('maskforge_token');
@@ -394,6 +462,33 @@ export function DashboardDatasets() {
         ...(orgId ? { 'x-organization-id': orgId } : {})
       }
     }).then(res => res.json()).then(j => j.success && setProjectsList(j.data.projects || []));
+  };
+
+  const fetchDatasetProfiling = (datasetId) => {
+    setLoadingProfiling(true);
+    setProfilingError(null);
+    const token = localStorage.getItem('maskforge_token');
+    const userObj = JSON.parse(localStorage.getItem('maskforge_user') || '{}');
+    const orgId = userObj.organizationId || '';
+    fetch(`${API_BASE}/datasets/${datasetId}/profiling`, {
+      headers: {
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+        ...(orgId ? { 'x-organization-id': orgId } : {})
+      }
+    })
+      .then(res => res.json())
+      .then(j => {
+        if (j.success && j.data && j.data.profiling) {
+          setProfilingData(j.data.profiling);
+        } else {
+          setProfilingError(j.error?.message || 'Failed to load profiling data.');
+        }
+      })
+      .catch(err => {
+        console.error('Failed to fetch dataset profiling', err);
+        setProfilingError('Network error while loading profiling data.');
+      })
+      .finally(() => setLoadingProfiling(false));
   };
 
   const startProcessingJob = () => {
@@ -523,14 +618,17 @@ export function DashboardDatasets() {
 
       {activeTab === 'process' && selectedDataset && (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
-          <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <h3 style={{ fontSize: '18px', fontWeight: '700', color: 'var(--text-heading)' }}>Transform: {selectedDataset.name}</h3>
-            <label style={{ display: 'flex', gap: '8px', color: 'var(--text-main)', fontSize: '14px' }}>
-              <input type="checkbox" checked={transformRules.dropDuplicates} onChange={e => setTransformRules({ ...transformRules, dropDuplicates: e.target.checked })} /> Remove Duplicates
-            </label>
-            <button className="btn btn-primary" onClick={startProcessingJob} disabled={loadingJob}>
-              {loadingJob ? <RefreshCw className="animate-spin" size={16} /> : <Play size={16} />} Start Processing Job
-            </button>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+            <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              <h3 style={{ fontSize: '18px', fontWeight: '700', color: 'var(--text-heading)' }}>Transform: {selectedDataset.name}</h3>
+              <label style={{ display: 'flex', gap: '8px', color: 'var(--text-main)', fontSize: '14px' }}>
+                <input type="checkbox" checked={transformRules.dropDuplicates} onChange={e => setTransformRules({ ...transformRules, dropDuplicates: e.target.checked })} /> Remove Duplicates
+              </label>
+              <button className="btn btn-primary" onClick={startProcessingJob} disabled={loadingJob}>
+                {loadingJob ? <RefreshCw className="animate-spin" size={16} /> : <Play size={16} />} Start Processing Job
+              </button>
+            </div>
+            <ProfilingSection data={profilingData} loading={loadingProfiling} error={profilingError} />
           </div>
           <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <h3 style={{ fontSize: '18px', fontWeight: '700', color: 'var(--text-heading)' }}>Job Telemetry</h3>

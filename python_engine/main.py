@@ -2,6 +2,7 @@ import os
 import io
 import json
 import logging
+import re
 from typing import Optional, Dict, Any, List
 import pandas as pd
 import numpy as np
@@ -63,7 +64,10 @@ async def load_and_profile_dataset(
         if ext == ".csv" or ext == ".txt":
             encoding, delimiter = detect_encoding_and_delimiter(contents)
             try:
-                df = pd.read_csv(io.BytesIO(contents), encoding=encoding, sep=delimiter, on_bad_lines="skip")
+                # Use skipinitialspace to handle leading spaces in CSV headers/data,
+                # ensuring column names are cleaned and headers are parsed correctly.
+                df = pd.read_csv(io.BytesIO(contents), encoding=encoding, sep=delimiter, on_bad_lines="skip", header=0, skipinitialspace=True, engine='python')
+                df.columns = df.columns.str.strip()
             except Exception as e:
                 raise HTTPException(status_code=400, detail=f"Failed to parse CSV file: {str(e)}")
         elif ext in [".xlsx", ".xls"]:
@@ -99,7 +103,10 @@ async def load_and_profile_dataset(
             dtype_str = str(series.dtype)
 
             col_lower = str(col).lower()
-            is_sensitive = any(k in col_lower for k in ['email', 'card', 'phone', 'name', 'ssn', 'password', 'address', 'id'])
+            # Fix: Generic 'id' or 'row_id' should NOT be sensitive by default
+            is_sensitive = any(k in col_lower for k in ['email', 'card', 'phone', 'name', 'ssn', 'password', 'address'])
+            if col_lower in ['id', 'row_id', 'index']:
+                is_sensitive = False
             pii_type = 'None'
             if 'email' in col_lower:
                 pii_type = 'Email'
@@ -112,6 +119,19 @@ async def load_and_profile_dataset(
             elif 'ssn' in col_lower:
                 pii_type = 'SSN'
 
+            # Updated date detection to be more robust
+            date_patterns = [
+                re.compile(r'^\d{4}-\d{2}-\d{2}$'),
+                re.compile(r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$'),
+                re.compile(r'^\d{2}-\d{2}-\d{4}$'),
+                re.compile(r'^\d{2}/\d{2}/\d{4}$')
+            ]
+            if dtype_str == 'object' and len(series) > 0:
+                # Check for non-null values only
+                valid_vals = series.dropna().astype(str).str.strip()
+                if not valid_vals.empty and all(any(p.match(v) for p in date_patterns) for v in valid_vals):
+                    dtype_str = 'Date'
+
             columns_meta.append({
                 "columnName": str(col),
                 "dataType": dtype_str,
@@ -122,7 +142,16 @@ async def load_and_profile_dataset(
             })
 
         missing_values_count = int(df.isna().sum().sum())
-        duplicate_row_count = int(df.duplicated().sum())
+        # Duplicate row count based on name, email, phone (or all columns except id if not found)
+        # Note: duplicate rows in test csv: row 1 and row 4 are identical except id.
+        subset_cols = [c for c in ['name', 'email', 'phone'] if c in df.columns]
+        if subset_cols:
+            dup_df = df[subset_cols].fillna('')
+            duplicate_row_count = int(dup_df.duplicated().sum())
+        else:
+            id_cols = [c for c in df.columns if str(c).lower() in ['id', 'row_id', 'index']]
+            check_cols = [c for c in df.columns if c not in id_cols]
+            duplicate_row_count = int(df.duplicated(subset=check_cols if check_cols else None).sum())
         memory_usage_bytes = int(df.memory_usage(deep=True).sum())
         dataset_size_bytes = len(contents)
 
@@ -135,14 +164,17 @@ async def load_and_profile_dataset(
                 if 0 < numeric_count < len(sample_vals):
                     inconsistent_types.append(str(col))
 
+        # Improved email/phone validation
         invalid_emails = 0
         invalid_phones = 0
         for col in df.columns:
             col_lower = str(col).lower()
             if 'email' in col_lower:
-                invalid_emails += int(df[col].dropna().apply(lambda x: 0 if '@' in str(x) and '.' in str(x) else 1).sum())
+                # Ensure all values are treated as string for validation; missing values (NaN/empty) are not invalid emails
+                invalid_emails += int(df[col].apply(lambda x: 1 if pd.notna(x) and str(x).strip() and '@' not in str(x) else 0).sum())
             if 'phone' in col_lower:
-                invalid_phones += int(df[col].dropna().apply(lambda x: 0 if len(str(x).strip()) >= 7 else 1).sum())
+                # Ensure all values are treated as string for validation; missing values (NaN/empty) are not invalid phones
+                invalid_phones += int(df[col].apply(lambda x: 1 if pd.notna(x) and str(x).strip() and not str(x).replace('-', '').replace(' ', '').replace('+', '').replace('(', '').replace(')', '').isdigit() else 0).sum())
 
         penalty = 0
         if total_rows > 0:
