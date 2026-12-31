@@ -749,7 +749,6 @@ exports.startProcessingJob = async (req, res, next) => {
     }
 
     if (!projectId) {
-      // If dataset has no project assigned, check if any project exists in the organization and assign the first one automatically
       const orgId = organizationId || req.headers['x-organization-id'] || dataset.organizationId;
       const defaultProject = await Project.findOne({ organizationId: orgId });
       if (defaultProject) {
