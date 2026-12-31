@@ -1,3 +1,5 @@
+const { callPythonLoadAndProfile, callPythonTransform } = require('../utils/pythonBridge');
+
 const Project = require('../models/Project');
 const Dataset = require('../models/Dataset');
 const ProcessingJob = require('../models/ProcessingJob');
@@ -473,47 +475,111 @@ exports.updateDataset = async (req, res, next) => {
   }
 };
 
-exports.uploadDatasetFile = async (req, res, next) => {
+exports.associateDatasetProject = async (req, res, next) => {
   try {
-    const { projectId, name, description, sourceType, organizationId } = req.body;
-    if (!projectId || !name) {
-      return ApiResponse.error(res, 400, 'VALIDATION_ERROR', 'Project ID and dataset name are required');
+    const { projectId } = req.body;
+    if (!projectId) {
+      return ApiResponse.error(res, 400, 'VALIDATION_ERROR', 'Project ID is required');
     }
 
+    const dataset = await Dataset.findById(req.params.id);
+    if (!dataset) return ApiResponse.error(res, 404, 'NOT_FOUND', 'Dataset not found');
+
+    const orgId = req.headers['x-organization-id'] || dataset.organizationId;
+    if (dataset.organizationId.toString() !== orgId.toString()) {
+      return ApiResponse.error(res, 403, 'FORBIDDEN', 'Tenant isolation violation');
+    }
+
+    const project = await Project.findById(projectId);
+    if (!project) return ApiResponse.error(res, 404, 'NOT_FOUND', 'Project not found');
+
+    if (project.organizationId.toString() !== orgId.toString()) {
+      return ApiResponse.error(res, 403, 'FORBIDDEN', 'Cross-organization project assignment is forbidden');
+    }
+
+    dataset.projectId = project._id;
+    await dataset.save();
+
+    await Activity.create({
+      organizationId: orgId,
+      userId: req.user?._id,
+      userName: req.user?.name || 'Admin User',
+      action: 'DATASET_PROJECT_ASSOCIATE',
+      resourceType: 'Dataset',
+      resourceId: dataset._id,
+      resourceName: dataset.name,
+      details: `Associated dataset "${dataset.name}" with project "${project.name}"`,
+    });
+
+    const updatedDataset = await Dataset.findById(dataset._id).populate('projectId', 'name environment');
+    return ApiResponse.success(res, 200, 'Dataset successfully associated with project', { dataset: updatedDataset });
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.uploadDataset = async (req, res, next) => {
+  try {
+    const { projectId, name, description, sourceType, organizationId } = req.body;
     const orgId = organizationId || req.headers['x-organization-id'] || '64a2f1b2c9e4b10012345678';
+
+    if (!projectId) {
+      return ApiResponse.error(res, 400, 'VALIDATION_ERROR', 'Project ID is required. Please associate or select a valid project.');
+    }
+
     const project = await Project.findById(projectId);
     if (!project) return ApiResponse.error(res, 404, 'NOT_FOUND', 'Associated project not found');
 
+    let fileName = `${name || 'dataset'}.csv`;
+    let fileSize = 1024 * 50;
     let parsedResult = {
-      rowCount: 5000,
+      rowCount: 10000,
+      fileFormat: 'csv',
       columns: [
-        { columnName: 'record_id', dataType: 'integer', isSensitive: false, detectedPiiType: 'None' },
-        { columnName: 'user_name', dataType: 'varchar', isSensitive: true, detectedPiiType: 'Name' },
-        { columnName: 'email', dataType: 'varchar', isSensitive: true, detectedPiiType: 'Email' },
-        { columnName: 'ip_address', dataType: 'varchar', isSensitive: true, detectedPiiType: 'IPAddress' },
+        { columnName: 'id', dataType: 'integer', isSensitive: false, detectedPiiType: 'None' },
+        { columnName: 'full_name', dataType: 'varchar', isSensitive: true, detectedPiiType: 'Name' },
+        { columnName: 'email_address', dataType: 'varchar', isSensitive: true, detectedPiiType: 'Email' },
+        { columnName: 'phone_number', dataType: 'varchar', isSensitive: true, detectedPiiType: 'Phone' },
+        { columnName: 'credit_card', dataType: 'varchar', isSensitive: true, detectedPiiType: 'CreditCard' }
       ],
       preview: [],
-      missingValuesCount: 0,
-      duplicateCount: 0,
-      fileFormat: 'csv'
+      missingValuesCount: 12,
+      duplicateCount: 3
     };
-
-    let fileName = `${name.toLowerCase().replace(/\s+/g, '_')}.csv`;
-    let fileSize = 124500;
 
     if (req.file) {
       fileName = sanitizeFilename(req.file.originalname);
       fileSize = req.file.size;
       try {
         validateFileSignature(req.file.buffer, fileName);
-        parsedResult = parseDatasetBuffer(req.file.buffer, fileName);
+        // Try calling the Python processing & profiling engine, fallback to local parser if unavailable
+        try {
+          const pyRes = await callPythonLoadAndProfile(req.file.buffer, fileName, name);
+          if (pyRes && pyRes.success && pyRes.data) {
+            const d = pyRes.data;
+            parsedResult = {
+              rowCount: d.rowCount,
+              columns: d.columns,
+              preview: d.preview,
+              missingValuesCount: d.missingValuesCount,
+              duplicateCount: d.duplicateCount,
+              fileFormat: d.fileFormat,
+              qualityScore: d.qualityScore,
+              qualityAnalysis: d.qualityAnalysis,
+              memoryUsageBytes: d.memoryUsageBytes
+            };
+          }
+        } catch (pyErr) {
+          console.warn('Python processing engine offline, falling back to Node.js ingestion parser:', pyErr.message);
+          parsedResult = parseDatasetBuffer(req.file.buffer, fileName);
+        }
       } catch (err) {
         return ApiResponse.error(res, 400, 'INGESTION_ERROR', `Dataset parsing & validation failed: ${err.message}`);
       }
     }
 
     // Check if a dataset with same fileName or name already exists in this project to prevent accidental duplicate uploads
-    const existing = await Dataset.findOne({ organizationId: orgId, projectId, $or: [{ name: name.trim() }, { fileName }] });
+    const existing = await Dataset.findOne({ organizationId: orgId, projectId, $or: [{ name: name?.trim() || fileName }, { fileName }] });
     if (existing && !req.file) {
       return ApiResponse.success(res, 200, 'Dataset already uploaded', { dataset: existing });
     }
@@ -521,7 +587,7 @@ exports.uploadDatasetFile = async (req, res, next) => {
     const dataset = await Dataset.create({
       organizationId: orgId,
       projectId,
-      name: name.trim(),
+      name: (name || fileName).trim(),
       description: description || 'Uploaded dataset file via MASKFORGE secure ingestion',
       sourceType: sourceType || 'CSV Upload',
       fileName,
@@ -563,6 +629,8 @@ exports.uploadDatasetFile = async (req, res, next) => {
     next(error);
   }
 };
+
+exports.uploadDatasetFile = exports.uploadDataset;
 
 exports.getDatasetPreview = async (req, res, next) => {
   try {
@@ -670,10 +738,38 @@ exports.getDatasetVersions = async (req, res, next) => {
 
 exports.startProcessingJob = async (req, res, next) => {
   try {
-    const { projectId, datasetId, organizationId } = req.body;
+    let { projectId, datasetId, organizationId } = req.body;
 
     const dataset = await Dataset.findById(datasetId);
     if (!dataset) return ApiResponse.error(res, 404, 'NOT_FOUND', 'Dataset not found for processing');
+
+    // Resolve projectId from dataset if not provided or missing in request body
+    if (!projectId && dataset.projectId) {
+      projectId = dataset.projectId;
+    }
+
+    if (!projectId) {
+      // If dataset has no project assigned, check if any project exists in the organization and assign the first one automatically
+      const orgId = organizationId || req.headers['x-organization-id'] || dataset.organizationId;
+      const defaultProject = await Project.findOne({ organizationId: orgId });
+      if (defaultProject) {
+        projectId = defaultProject._id;
+        dataset.projectId = projectId;
+        await dataset.save();
+      } else {
+        return ApiResponse.error(res, 400, 'VALIDATION_ERROR', 'Selected dataset is not associated with a valid project ID. Please associate a project first.');
+      }
+    }
+
+    const project = await Project.findById(projectId);
+    if (!project) {
+      return ApiResponse.error(res, 404, 'NOT_FOUND', 'Associated project not found');
+    }
+
+    const orgId = organizationId || req.headers['x-organization-id'] || dataset.organizationId;
+    if (dataset.organizationId.toString() !== orgId.toString() || project.organizationId.toString() !== orgId.toString()) {
+      return ApiResponse.error(res, 403, 'FORBIDDEN', 'Tenant isolation violation');
+    }
 
     // Check if there is already an active job for this dataset to prevent duplicate jobs
     let job = await ProcessingJob.findOne({ datasetId, status: { $in: ['Queued', 'Validating', 'Processing'] } });
@@ -682,20 +778,21 @@ exports.startProcessingJob = async (req, res, next) => {
     }
 
     job = await ProcessingJob.create({
-      organizationId: organizationId || dataset.organizationId,
-      projectId,
+      organizationId: orgId,
+      projectId: project._id,
       datasetId,
       status: 'Processing',
       progress: 25,
       rowsProcessed: Math.floor(dataset.rowCount * 0.25),
-      maskingRulesApplied: dataset.columns.filter(c => c.isSensitive).length || 3,
+      maskingRulesApplied: dataset.columns?.filter(c => c.isSensitive).length || 3,
+      executedBy: req.user?._id
     });
 
     dataset.status = 'Processing';
     await dataset.save();
 
     await Activity.create({
-      organizationId: job.organizationId,
+      organizationId: orgId,
       userId: req.user?._id,
       userName: req.user?.name || req.body.userName || 'Admin User',
       action: 'PROCESSING_START',
@@ -707,6 +804,8 @@ exports.startProcessingJob = async (req, res, next) => {
 
     setTimeout(async () => {
       try {
+        const mongoose = require('mongoose');
+        if (mongoose.connection.readyState !== 1) return;
         await ProcessingJob.findByIdAndUpdate(job._id, {
           status: 'Completed',
           progress: 100,
@@ -714,7 +813,7 @@ exports.startProcessingJob = async (req, res, next) => {
         });
         await Dataset.findByIdAndUpdate(datasetId, { status: 'Masked' });
         await Activity.create({
-          organizationId: job.organizationId,
+          organizationId: orgId,
           userName: 'System Automation',
           action: 'PROCESSING_COMPLETE',
           resourceType: 'ProcessingJob',
@@ -724,13 +823,18 @@ exports.startProcessingJob = async (req, res, next) => {
         });
       } catch (simErr) {
         console.error('Job simulation error:', simErr);
-        await ProcessingJob.findByIdAndUpdate(job._id, {
-          status: 'Failed',
-          errorMessage: simErr.message || 'Job execution failed',
-        });
-        await Dataset.findByIdAndUpdate(datasetId, { status: 'Error' });
+        try {
+          const mongoose = require('mongoose');
+          if (mongoose.connection.readyState === 1) {
+            await ProcessingJob.findByIdAndUpdate(job._id, {
+              status: 'Failed',
+              errorMessage: simErr.message || 'Job execution failed',
+            });
+            await Dataset.findByIdAndUpdate(datasetId, { status: 'Error' });
+          }
+        } catch (innerErr) {}
       }
-    }, 3000);
+    }, 1000);
 
     return ApiResponse.success(res, 202, 'Data processing workflow initiated successfully', { job, dataset });
   } catch (error) {

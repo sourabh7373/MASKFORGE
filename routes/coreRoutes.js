@@ -53,6 +53,8 @@ router.delete('/datasets/:id', coreController.deleteDataset);
 router.get('/datasets/:id/preview', coreController.getDatasetPreview);
 router.get('/datasets/:id/metadata', coreController.getDatasetMetadata);
 router.post('/datasets/:id/retry', coreController.retryDatasetIngestion);
+router.post('/datasets/:id/associate', coreController.associateDatasetProject);
+
 
 router.post('/datasets/upload', upload.single('file'), coreController.uploadDatasetFile);
 router.get('/datasets/:id/download', coreController.downloadDataset);

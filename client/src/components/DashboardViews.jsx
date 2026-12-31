@@ -354,6 +354,7 @@ export function DashboardProjects() {
 
 export function DashboardDatasets() {
   const [datasets, setDatasets] = useState([]);
+  const [projectsList, setProjectsList] = useState([]);
   const [selectedDataset, setSelectedDataset] = useState(null);
   const [activeTab, setActiveTab] = useState('list');
   const [transformRules, setTransformRules] = useState({ dropDuplicates: true, handleMissing: 'impute' });
@@ -362,7 +363,10 @@ export function DashboardDatasets() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
 
-  useEffect(() => { fetchDatasets(); }, [searchQuery, statusFilter]);
+  useEffect(() => { 
+    fetchDatasets(); 
+    fetchProjects();
+  }, [searchQuery, statusFilter]);
 
   const fetchDatasets = () => {
     const token = localStorage.getItem('maskforge_token');
@@ -380,8 +384,25 @@ export function DashboardDatasets() {
     }).then(res => res.json()).then(j => j.success && setDatasets(j.data.datasets || []));
   };
 
+  const fetchProjects = () => {
+    const token = localStorage.getItem('maskforge_token');
+    const userObj = JSON.parse(localStorage.getItem('maskforge_user') || '{}');
+    const orgId = userObj.organizationId || '';
+    fetch(`${API_BASE}/projects`, {
+      headers: {
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+        ...(orgId ? { 'x-organization-id': orgId } : {})
+      }
+    }).then(res => res.json()).then(j => j.success && setProjectsList(j.data.projects || []));
+  };
+
   const startProcessingJob = () => {
     if (!selectedDataset) return;
+    const resolvedProjectId = selectedDataset.projectId?._id || selectedDataset.projectId;
+    if (!resolvedProjectId) {
+      alert('Error: Selected dataset is not associated with a valid project ID.');
+      return;
+    }
     setLoadingJob(true);
     const token = localStorage.getItem('maskforge_token');
     const userObj = JSON.parse(localStorage.getItem('maskforge_user') || '{}');
@@ -394,7 +415,7 @@ export function DashboardDatasets() {
         ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
         ...(orgId ? { 'x-organization-id': orgId } : {})
       },
-      body: JSON.stringify({ projectId: selectedDataset.projectId?._id || selectedDataset.projectId, datasetId: selectedDataset._id, transformRules })
+      body: JSON.stringify({ projectId: resolvedProjectId, datasetId: selectedDataset._id, transformRules })
     }).then(res => res.json()).then(j => {
       if (j.success) {
         setJobStatus(j.data.job);
@@ -411,9 +432,12 @@ export function DashboardDatasets() {
             }
           });
         }, 1500);
+      } else {
+        alert(j.error?.message || 'Failed to start processing job');
       }
     }).finally(() => setLoadingJob(false));
   };
+
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
@@ -460,6 +484,40 @@ export function DashboardDatasets() {
               No datasets found matching criteria.
             </div>
           )}
+        </div>
+      )}
+
+      {activeTab === 'process' && selectedDataset && !selectedDataset.projectId && (
+        <div style={{ background: 'rgba(234, 179, 8, 0.1)', border: '1px solid #eab308', borderRadius: '8px', padding: '16px', marginBottom: '24px' }}>
+          <p style={{ color: '#854d0e', marginBottom: '12px' }}>This dataset is not associated with a project. Please select a project to proceed.</p>
+          <select 
+            onChange={(e) => {
+              const projectId = e.target.value;
+              if (!projectId) return;
+              fetch(`${API_BASE}/datasets/${selectedDataset._id}/associate`, {
+                method: 'POST',
+                headers: { 
+                  'Content-Type': 'application/json',
+                  'Authorization': `Bearer ${localStorage.getItem('maskforge_token')}`,
+                  ...(localStorage.getItem('maskforge_org_id') ? { 'x-organization-id': localStorage.getItem('maskforge_org_id') } : {})
+                },
+                body: JSON.stringify({ projectId })
+              }).then(r => r.json()).then(j => {
+                if(j.success) {
+                  setSelectedDataset(j.data.dataset);
+                  alert('Dataset associated successfully!');
+                } else {
+                  alert(j.error?.message || 'Failed to associate');
+                }
+              });
+            }}
+            style={{ padding: '8px', width: '100%', borderRadius: '4px' }}
+          >
+            <option value="">Select a project...</option>
+            {projectsList && projectsList.map(p => (
+              <option key={p._id} value={p._id}>{p.name} ({p.environment})</option>
+            ))}
+          </select>
         </div>
       )}
 

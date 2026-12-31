@@ -19,13 +19,14 @@ export function App() {
   const [loadingAuth, setLoadingAuth] = useState(true);
 
   useEffect(() => {
-    const savedTheme = localStorage.getItem('maskforge_theme') || 'dark';
+    const savedTheme = localStorage.getItem('maskforge_theme') || 'light';
     setTheme(savedTheme);
-    if (savedTheme === 'light') {
-      document.body.classList.add('light-theme');
-    } else {
+    if (savedTheme === 'dark') {
       document.body.classList.remove('light-theme');
+    } else {
+      document.body.classList.add('light-theme');
     }
+
 
     const token = localStorage.getItem('maskforge_token');
     const storedUser = localStorage.getItem('maskforge_user');
