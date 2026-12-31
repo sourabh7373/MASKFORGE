@@ -109,11 +109,15 @@ function parseDatasetBuffer(buffer, originalname) {
         rowObj[header || `col_${idx}`] = val;
       });
 
-      const rowStr = JSON.stringify(rowObj);
-      if (rowSet.has(rowStr)) {
+      // Check duplicate based on name, email, phone or all non-id fields
+      const nameVal = rowObj['name'] || '';
+      const emailVal = rowObj['email'] || '';
+      const phoneVal = rowObj['phone'] || '';
+      const dupKey = `${nameVal}|${emailVal}|${phoneVal}`;
+      if (rowSet.has(dupKey)) {
         duplicateCount++;
       } else {
-        rowSet.add(rowStr);
+        rowSet.add(dupKey);
       }
 
       rows.push(rowObj);

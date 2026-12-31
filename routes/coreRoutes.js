@@ -51,7 +51,7 @@ router.post('/datasets', coreController.createDataset);
 router.put('/datasets/:id', coreController.updateDataset);
 router.delete('/datasets/:id', coreController.deleteDataset);
 router.get('/datasets/:id/preview', coreController.getDatasetPreview);
-router.get('/datasets/:id/metadata', coreController.getDatasetMetadata);
+router.get('/datasets/:id/profiling', coreController.getDatasetProfiling);
 router.post('/datasets/:id/retry', coreController.retryDatasetIngestion);
 router.post('/datasets/:id/associate', coreController.associateDatasetProject);
 

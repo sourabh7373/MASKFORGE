@@ -88,6 +88,12 @@ const datasetSchema = new mongoose.Schema({
     type: Number,
     default: 0,
   },
+  qualityAnalysis: {
+    emptyColumns: [String],
+    inconsistentTypes: [String],
+    invalidEmailsCount: { type: Number, default: 0 },
+    invalidPhonesCount: { type: Number, default: 0 },
+  },
 
   sizeBytes: {
     type: Number,
