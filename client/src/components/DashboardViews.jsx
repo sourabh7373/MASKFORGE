@@ -676,6 +676,218 @@ export function DashboardDatasets() {
 }
 
 export function DashboardTeam() {
-  return <div>Team management functionality...</div>;
+  const [members, setMembers] = useState([]);
+  const [pendingInvitations, setPendingInvitations] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [showModal, setShowModal] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
+  const [formData, setFormData] = useState({ fullName: '', email: '', role: 'Member' });
+
+  const fetchTeam = () => {
+    setLoading(true);
+    const token = localStorage.getItem('maskforge_token');
+    const userObj = JSON.parse(localStorage.getItem('maskforge_user') || '{}');
+    const orgId = userObj.organizationId || (userObj.organizations && userObj.organizations[0]?.organizationId?._id) || (userObj.organizations && userObj.organizations[0]?.organizationId) || '';
+    if (!orgId) { setLoading(false); return; }
+    fetch(`${API_BASE}/organizations/${orgId}/members`, {
+      headers: { ...(token ? { 'Authorization': `Bearer ${token}` } : {}), 'X-Organization-ID': orgId }
+    })
+      .then(res => res.json())
+      .then(j => {
+        if (j.success && j.data) {
+          setMembers(j.data.members || []);
+          setPendingInvitations(j.data.pendingInvitations || []);
+        }
+      })
+      .catch(err => console.error('Failed to fetch team members', err))
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => { fetchTeam(); }, []);
+
+  const handleOpenModal = () => {
+    setFormData({ fullName: '', email: '', role: 'Member' });
+    setError('');
+    setShowModal(true);
+  };
+
+  const handleSendInvitation = (e) => {
+    e.preventDefault();
+    if (!formData.fullName.trim()) { setError('Full Name is required.'); return; }
+    if (!formData.email.trim()) { setError('Email Address is required.'); return; }
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(formData.email.trim())) { setError('Please enter a valid email address.'); return; }
+    if (!formData.role) { setError('Role is required.'); return; }
+
+    const emailLower = formData.email.trim().toLowerCase();
+    if (members.some(m => m.email && m.email.toLowerCase() === emailLower) || 
+        pendingInvitations.some(p => p.email && p.email.toLowerCase() === emailLower)) {
+      setError('An invitation or membership already exists for this email address.');
+      return;
+    }
+
+    setSubmitting(true);
+    setError('');
+    const token = localStorage.getItem('maskforge_token');
+    const userObj = JSON.parse(localStorage.getItem('maskforge_user') || '{}');
+    const orgId = userObj.organizationId || (userObj.organizations && userObj.organizations[0]?.organizationId?._id) || (userObj.organizations && userObj.organizations[0]?.organizationId) || '';
+
+    if (!orgId) {
+      setError('Active organization context is missing. Please select or create an organization.');
+      setSubmitting(false);
+      return;
+    }
+
+    fetch(`${API_BASE}/organizations/${orgId}/invite`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { 'Authorization': `Bearer ${token}` } : {}), 'X-Organization-ID': orgId },
+      body: JSON.stringify({ email: formData.email.trim(), role: formData.role })
+    })
+      .then(res => res.json())
+      .then(j => {
+        if (j.success) {
+          setSuccessMsg(`Invitation successfully sent to ${formData.email.trim()}!`);
+          setTimeout(() => setSuccessMsg(''), 4000);
+          setShowModal(false);
+          fetchTeam();
+        } else {
+          setError(j.error?.message || j.message || 'Failed to send invitation');
+        }
+      })
+      .catch(err => { console.error('Invite error:', err); setError('Network error occurred while sending invitation.'); })
+      .finally(() => setSubmitting(false));
+  };
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div>
+          <h2 style={{ fontSize: '24px', fontWeight: '700', color: 'var(--text-heading)' }}>Team Members & Roles</h2>
+          <p style={{ color: 'var(--text-muted)', fontSize: '15px' }}>Manage user access permissions and invite collaborators.</p>
+        </div>
+        <button className="btn btn-primary" onClick={handleOpenModal}>
+          <Plus size={16} /> Invite Member
+        </button>
+      </div>
+
+      {successMsg && (
+        <div style={{ background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.3)', color: 'var(--success)', padding: '12px 16px', borderRadius: '10px', fontSize: '14px' }}>
+          {successMsg}
+        </div>
+      )}
+
+      <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <h3 style={{ fontSize: '16px', fontWeight: '700', color: 'var(--text-heading)' }}>Active Members ({members.length})</h3>
+        {members.map((m, i) => (
+          <div key={m.id || i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 16px', background: 'var(--bg-primary)', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <div style={{ width: '36px', height: '36px', borderRadius: '50%', background: 'var(--accent-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: '700' }}>
+                {(m.firstName || m.name || m.email || 'U').charAt(0).toUpperCase()}
+              </div>
+              <div>
+                <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text-heading)' }}>{m.firstName ? `${m.firstName} ${m.lastName || ''}` : (m.name || m.email)}</div>
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{m.email}</div>
+              </div>
+            </div>
+            <span className="badge">{m.role}</span>
+          </div>
+        ))}
+        {members.length === 0 && !loading && (
+          <div style={{ textAlign: 'center', padding: '20px', color: 'var(--text-muted)', fontSize: '14px' }}>No active members found.</div>
+        )}
+      </div>
+
+
+
+
+      {pendingInvitations.length > 0 && (
+        <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <h3 style={{ fontSize: '16px', fontWeight: '700', color: 'var(--text-heading)' }}>Pending Invitations ({pendingInvitations.length})</h3>
+          {pendingInvitations.map((inv, i) => (
+            <div key={inv._id || i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 16px', background: 'var(--bg-primary)', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
+              <div>
+                <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text-heading)' }}>{inv.email}</div>
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Role: {inv.role} &bull; Expires: {new Date(inv.expiresAt).toLocaleDateString()}</div>
+              </div>
+              <span className="badge" style={{ backgroundColor: 'rgba(245, 158, 11, 0.1)', color: 'var(--warning, #f59e0b)' }}>Pending</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {showModal && (
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
+          <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '32px', width: '100%', maxWidth: '500px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            <h3 style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-heading)' }}>
+              Invite Team Member
+            </h3>
+
+            {error && (
+              <div style={{ background: 'rgba(239, 68, 68, 0.1)', border: '1px solid #ef4444', color: '#ef4444', padding: '10px 14px', borderRadius: '8px', fontSize: '14px' }}>
+                {error}
+              </div>
+            )}
+
+            <form onSubmit={handleSendInvitation} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <label style={{ fontSize: '14px', fontWeight: '500', color: 'var(--text-heading)' }}>Full Name *</label>
+                <input 
+                  type="text" 
+                  value={formData.fullName} 
+                  onChange={e => setFormData({ ...formData, fullName: e.target.value })} 
+                  placeholder="e.g. Sarah Connor"
+                  required
+                  style={{ padding: '10px 14px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-primary)', color: 'var(--text-heading)' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <label style={{ fontSize: '14px', fontWeight: '500', color: 'var(--text-heading)' }}>Email Address *</label>
+                <input 
+                  type="email" 
+                  value={formData.email} 
+                  onChange={e => setFormData({ ...formData, email: e.target.value })} 
+                  placeholder="e.g. sarah@company.com"
+                  required
+                  style={{ padding: '10px 14px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-primary)', color: 'var(--text-heading)' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <label style={{ fontSize: '14px', fontWeight: '500', color: 'var(--text-heading)' }}>Role *</label>
+                <select 
+                  value={formData.role} 
+                  onChange={e => setFormData({ ...formData, role: e.target.value })}
+                  style={{ padding: '10px 14px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-primary)', color: 'var(--text-heading)' }}
+                >
+                  <option value="Admin">Admin</option>
+                  <option value="Manager">Manager</option>
+                  <option value="Member">Member</option>
+                </select>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '8px' }}>
+                <button 
+                  type="button" 
+                  className="btn btn-secondary" 
+                  onClick={() => setShowModal(false)}
+                  disabled={submitting}
+                >
+                  Cancel
+                </button>
+                <button 
+                  type="submit" 
+                  className="btn btn-primary" 
+                  disabled={submitting}
+                >
+                  {submitting ? 'Sending...' : 'Send Invitation'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
