@@ -104,9 +104,22 @@ const datasetSchema = new mongoose.Schema({
     dataType: String,
     isSensitive: Boolean,
     detectedPiiType: String,
+    missingCount: Number,
+    uniqueCount: Number,
+    confidenceScore: Number,
+    confidenceLevel: String,
+    suggestedMasking: String,
+    // Masking strategy explicitly chosen by the user (redact | mask | email_mask | hash)
+    maskingStrategy: String,
   }],
   filePath: {
     type: String,
+  },
+  qualityScore: {
+    type: Number,
+  },
+  memoryUsageBytes: {
+    type: Number,
   },
   currentVersion: {
     type: Number,

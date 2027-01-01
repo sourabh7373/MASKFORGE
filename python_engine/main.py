@@ -102,32 +102,18 @@ async def load_and_profile_dataset(
             unique_count = int(series.nunique(dropna=True))
             dtype_str = str(series.dtype)
 
-            col_lower = str(col).lower()
-            # Fix: Generic 'id' or 'row_id' should NOT be sensitive by default
-            is_sensitive = any(k in col_lower for k in ['email', 'card', 'phone', 'name', 'ssn', 'password', 'address'])
-            if col_lower in ['id', 'row_id', 'index']:
-                is_sensitive = False
-            pii_type = 'None'
-            if 'email' in col_lower:
-                pii_type = 'Email'
-            elif 'card' in col_lower:
-                pii_type = 'CreditCard'
-            elif 'phone' in col_lower:
-                pii_type = 'Phone'
-            elif 'name' in col_lower:
-                pii_type = 'Name'
-            elif 'ssn' in col_lower:
-                pii_type = 'SSN'
-
-            # Updated date detection to be more robust
+            # Updated detection strategy using new classify_pii function
+            category, level, conf, suggestion = classify_pii(col, series)
+            
+            # Legacy date detection
             date_patterns = [
                 re.compile(r'^\d{4}-\d{2}-\d{2}$'),
                 re.compile(r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$'),
                 re.compile(r'^\d{2}-\d{2}-\d{4}$'),
                 re.compile(r'^\d{2}/\d{2}/\d{4}$')
             ]
-            if dtype_str == 'object' and len(series) > 0:
-                # Check for non-null values only
+            # pandas 3 reports string columns as 'str' instead of 'object'
+            if dtype_str in ('object', 'str') and len(series) > 0:
                 valid_vals = series.dropna().astype(str).str.strip()
                 if not valid_vals.empty and all(any(p.match(v) for p in date_patterns) for v in valid_vals):
                     dtype_str = 'Date'
@@ -137,8 +123,11 @@ async def load_and_profile_dataset(
                 "dataType": dtype_str,
                 "missingCount": missing_count,
                 "uniqueCount": unique_count,
-                "isSensitive": is_sensitive,
-                "detectedPiiType": pii_type
+                "isSensitive": category != 'None',
+                "detectedPiiType": category,
+                "confidenceScore": conf,
+                "confidenceLevel": level,
+                "suggestedMasking": suggestion
             })
 
         missing_values_count = int(df.isna().sum().sum())
@@ -158,7 +147,8 @@ async def load_and_profile_dataset(
         empty_columns = [str(c) for c in df.columns if df[c].isna().all()]
         inconsistent_types = []
         for col in df.columns:
-            if df[col].dtype == object:
+            # pandas 3 reports string columns as 'str' instead of 'object'
+            if str(df[col].dtype) in ('object', 'str'):
                 sample_vals = df[col].dropna().head(20)
                 numeric_count = sum(1 for v in sample_vals if str(v).replace('.', '', 1).isdigit())
                 if 0 < numeric_count < len(sample_vals):
@@ -215,3 +205,100 @@ async def load_and_profile_dataset(
     except Exception as e:
         logger.error(f"Error processing dataset: {str(e)}")
         raise HTTPException(status_code=500, detail=f"Internal processing error: {str(e)}")
+
+DATE_VALUE_PATTERNS = (
+    re.compile(r'^\d{4}-\d{2}-\d{2}'),
+    re.compile(r'^\d{2}[/-]\d{2}[/-]\d{4}$'),
+)
+
+
+def _column_tokens(col_lower: str) -> list:
+    """Split a column name into lowercase word tokens ('date_of_birth' -> ['date', 'of', 'birth'])."""
+    return [token for token in re.split(r'[^a-z0-9]+', col_lower) if token]
+
+
+def _sample_value_ratio(sample: pd.Series, predicate) -> float:
+    if sample.empty:
+        return 0.0
+    return float(sample.apply(predicate).mean())
+
+
+def classify_dob_age(col_name: str, series: pd.Series):
+    """
+    Distinguish real date-of-birth values from ordinary age numbers.
+
+    A column that stores dates (e.g. 'dob' or 'birth_date' holding 1990-05-17) is
+    classified as 'DOB', while a column holding plain numbers (e.g. 'age' holding 25)
+    is classified as 'Age'. Mixed or unrecognised values fall back to 'DOB/Age'.
+    Returns (category, level, confidence_score, suggestion) or None when the column
+    is not date-of-birth / age related.
+    """
+    col_lower = str(col_name).lower()
+    tokens = _column_tokens(col_lower)
+
+    is_dob_named = any(k in col_lower for k in ['birth', 'dob'])
+    # Token matching keeps words like 'page_views' or 'average_score' from matching 'age'.
+    is_age_named = 'age' in tokens or 'ages' in tokens
+    if not is_dob_named and not is_age_named:
+        return None
+
+    sample = series.dropna().head(20).astype(str).str.strip()
+    looks_like_date = _sample_value_ratio(
+        sample, lambda v: any(p.match(v) for p in DATE_VALUE_PATTERNS)
+    ) > 0.5
+
+    def is_number(value: str) -> bool:
+        try:
+            float(value)
+            return True
+        except (TypeError, ValueError):
+            return False
+
+    looks_like_number = _sample_value_ratio(sample, is_number) > 0.8
+
+    if looks_like_date:
+        return ('DOB', 'HIGH', 90, 'Shift or truncate date of birth')
+    if looks_like_number:
+        return ('Age', 'MEDIUM', 70, 'Generalize into age brackets')
+    return ('DOB/Age', 'MEDIUM', 60, 'Shift or generalize')
+
+
+def classify_pii(col_name: str, series: pd.Series) -> tuple[str, str, int, str]:
+    """
+    Classify column as sensitive and determine PII category.
+    Returns: (category, level, confidence_score, suggestion)
+    """
+    col_lower = str(col_name).lower()
+    
+    # Define regex patterns for better detection
+    patterns = {
+        "Email": re.compile(r'[^@]+@[^@]+\.[^@]+'),
+        "Phone": re.compile(r'^\+?(\d{1,3})?[-. (]*\d{3}[-. )]*\d{3}[-. ]*\d{4}$'),
+        "CreditCard": re.compile(r'^(?:\d[ -]*?){13,16}$'),
+        "IPAddress": re.compile(r'^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$'),
+        "SSN": re.compile(r'^\d{3}-\d{2}-\d{4}$'),
+    }
+
+    # 1. Signals: Name-based detection
+    if any(k in col_lower for k in ['email', 'mail']): return ('Email', 'HIGH', 95, 'Mask with email obfuscation')
+    if any(k in col_lower for k in ['phone', 'mobile', 'tel']): return ('Phone', 'HIGH', 90, 'Mask with phone number obfuscation')
+    if any(k in col_lower for k in ['card', 'cc_number']): return ('CreditCard', 'HIGH', 90, 'Mask with partial digit replacement')
+    if any(k in col_lower for k in ['ip', 'ip_address']): return ('IPAddress', 'MEDIUM', 70, 'Mask by zeroing octets')
+    if any(k in col_lower for k in ['ssn', 'tax', 'national_id']): return ('GovernmentID', 'HIGH', 95, 'Full redact')
+    if any(k in col_lower for k in ['name', 'fname', 'lname']): return ('Name', 'MEDIUM', 65, 'Pseudonymize (Replace with mock)')
+    if any(k in col_lower for k in ['address', 'street', 'city', 'zip']): return ('PhysicalAddress', 'MEDIUM', 75, 'Generalize or mask')
+    dob_age = classify_dob_age(col_name, series)
+    if dob_age is not None: return dob_age
+
+    # 2. Signals: Value-based sampling (sample up to 20 non-null values)
+    sample = series.dropna().head(20).astype(str)
+    if not sample.empty:
+        for pii_type, pattern in patterns.items():
+            matches = sample.apply(lambda x: bool(pattern.match(x)))
+            if matches.mean() > 0.8: # If 80% of samples match, high confidence
+                return (pii_type, 'HIGH', 85, f'Mask using {pii_type} policy')
+            elif matches.mean() > 0.3:
+                return (pii_type, 'MEDIUM', 60, f'Mask using {pii_type} policy')
+
+    return ('None', 'LOW', 0, 'No masking required')
+
