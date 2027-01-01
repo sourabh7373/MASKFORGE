@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const { callPythonLoadAndProfile, callPythonTransform } = require('../utils/pythonBridge');
 
 const Project = require('../models/Project');
@@ -6,6 +8,7 @@ const ProcessingJob = require('../models/ProcessingJob');
 const Activity = require('../models/Activity');
 const ApiResponse = require('../utils/ApiResponse');
 const { validateFileSignature, sanitizeFilename, parseDatasetBuffer } = require('../utils/datasetIngestion');
+const { saveDatasetFile, resolveDatasetFilePath } = require('../utils/datasetStorage');
 
 
 async function recoverStaleJobs(orgId) {
@@ -532,6 +535,7 @@ exports.uploadDataset = async (req, res, next) => {
 
     let fileName = `${name || 'dataset'}.csv`;
     let fileSize = 1024 * 50;
+    let storedFilePath = null;
     let parsedResult = {
       rowCount: 10000,
       fileFormat: 'csv',
@@ -576,12 +580,53 @@ exports.uploadDataset = async (req, res, next) => {
       } catch (err) {
         return ApiResponse.error(res, 400, 'INGESTION_ERROR', `Dataset parsing & validation failed: ${err.message}`);
       }
+
+      // Persist the validated original upload so later processing steps (e.g. PII
+      // detection) can read the exact file that was ingested.
+      try {
+        storedFilePath = saveDatasetFile(req.file.buffer, fileName);
+      } catch (storageErr) {
+        return ApiResponse.error(res, 500, 'STORAGE_ERROR', `Failed to persist uploaded dataset file: ${storageErr.message}`);
+      }
     }
 
     // Check if a dataset with same fileName or name already exists in this project to prevent accidental duplicate uploads
     const existing = await Dataset.findOne({ organizationId: orgId, projectId, $or: [{ name: name?.trim() || fileName }, { fileName }] });
     if (existing && !req.file) {
       return ApiResponse.success(res, 200, 'Dataset already uploaded', { dataset: existing });
+    }
+
+    // Re-uploading the original file for a dataset whose stored file is missing on
+    // disk repairs the existing record's storage reference instead of creating a
+    // duplicate dataset, keeping its id, status and audit history intact.
+    if (existing && req.file && storedFilePath && !resolveDatasetFilePath(existing)) {
+      existing.fileName = fileName;
+      existing.filePath = storedFilePath;
+      existing.fileFormat = parsedResult.fileFormat || existing.fileFormat;
+      existing.fileSize = fileSize;
+      existing.sizeBytes = fileSize;
+      existing.rowCount = parsedResult.rowCount;
+      existing.columns = parsedResult.columns;
+      existing.preview = parsedResult.preview;
+      existing.missingValuesCount = parsedResult.missingValuesCount;
+      existing.duplicateCount = parsedResult.duplicateCount;
+      existing.qualityScore = parsedResult.qualityScore !== undefined ? parsedResult.qualityScore : existing.qualityScore;
+      existing.qualityAnalysis = parsedResult.qualityAnalysis || existing.qualityAnalysis;
+      existing.memoryUsageBytes = parsedResult.memoryUsageBytes || (fileSize * 2);
+      await existing.save();
+
+      await Activity.create({
+        organizationId: existing.organizationId,
+        userId: req.user?._id,
+        userName: req.user?.name || 'Admin User',
+        action: 'DATASET_FILE_RESTORED',
+        resourceType: 'Dataset',
+        resourceId: existing._id,
+        resourceName: existing.name,
+        details: `Re-uploaded and attached the original file "${fileName}" for dataset "${existing.name}"`,
+      });
+
+      return ApiResponse.success(res, 200, 'Dataset file re-uploaded and attached to the existing dataset', { dataset: existing });
     }
 
     const dataset = await Dataset.create({
@@ -591,6 +636,7 @@ exports.uploadDataset = async (req, res, next) => {
       description: description || 'Uploaded dataset file via MASKFORGE secure ingestion',
       sourceType: sourceType || 'CSV Upload',
       fileName,
+      filePath: storedFilePath || undefined,
       fileFormat: parsedResult.fileFormat || 'csv',
       fileSize,
       status: 'Ready',
@@ -648,6 +694,127 @@ exports.getDatasetPreview = async (req, res, next) => {
       preview: dataset.preview || [],
       missingValuesCount: dataset.missingValuesCount || 0,
       duplicateCount: dataset.duplicateCount || 0
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.runPIIDetection = async (req, res, next) => {
+  try {
+    const dataset = await Dataset.findById(req.params.id);
+    if (!dataset) return ApiResponse.error(res, 404, "NOT_FOUND", "Dataset not found");
+
+    // Resolve the stored dataset file path (see utils/datasetStorage.js) instead of
+    // assuming a location: uploads are persisted and referenced by dataset.filePath.
+    const filePath = resolveDatasetFilePath(dataset);
+
+    if (!filePath) {
+      return ApiResponse.error(
+        res,
+        404,
+        "FILE_NOT_FOUND",
+        `Original dataset file${dataset.fileName ? ` "${dataset.fileName}"` : ''} is missing from server storage. Please upload the dataset file again to run PII detection.`,
+        { datasetId: dataset._id, fileName: dataset.fileName || null, storedFilePath: dataset.filePath || null }
+      );
+    }
+
+    const fileBuffer = fs.readFileSync(filePath);
+    const pyRes = await callPythonLoadAndProfile(fileBuffer, dataset.fileName || path.basename(filePath), dataset.name);
+
+    if (pyRes && pyRes.success && pyRes.data) {
+      const profiling = pyRes.data;
+
+      // Persist the actual detection results returned by the Python engine,
+      // including the confidence scores it reports.
+      // A masking strategy already chosen by the user must survive re-detection.
+      const savedStrategies = new Map(
+        (dataset.columns || [])
+          .filter((col) => col.maskingStrategy)
+          .map((col) => [col.columnName, col.maskingStrategy])
+      );
+
+      dataset.columns = (profiling.columns || []).map((col) => ({
+        columnName: col.columnName,
+        dataType: col.dataType,
+        isSensitive: Boolean(col.isSensitive),
+        detectedPiiType: col.detectedPiiType || 'None',
+        missingCount: col.missingCount,
+        uniqueCount: col.uniqueCount,
+        confidenceScore: col.confidenceScore,
+        confidenceLevel: col.confidenceLevel,
+        suggestedMasking: col.suggestedMasking,
+        maskingStrategy: savedStrategies.get(col.columnName),
+      }));
+
+      // Refresh stored profiling metadata from the same engine run.
+      if (profiling.rowCount !== undefined) dataset.rowCount = profiling.rowCount;
+      if (profiling.missingValuesCount !== undefined) dataset.missingValuesCount = profiling.missingValuesCount;
+      if (profiling.duplicateCount !== undefined) dataset.duplicateCount = profiling.duplicateCount;
+      if (profiling.qualityScore !== undefined) dataset.qualityScore = profiling.qualityScore;
+      if (profiling.qualityAnalysis !== undefined) dataset.qualityAnalysis = profiling.qualityAnalysis;
+      if (profiling.memoryUsageBytes !== undefined) dataset.memoryUsageBytes = profiling.memoryUsageBytes;
+      if (profiling.preview !== undefined) dataset.preview = profiling.preview;
+
+      await dataset.save();
+
+      // Respond with the persisted columns so any saved masking strategy is visible immediately.
+      return ApiResponse.success(res, 200, "PII detection completed successfully", {
+        profiling: {
+          ...profiling,
+          columns: dataset.columns.map((col) => ({
+            columnName: col.columnName,
+            dataType: col.dataType,
+            isSensitive: col.isSensitive,
+            detectedPiiType: col.detectedPiiType,
+            missingCount: col.missingCount,
+            uniqueCount: col.uniqueCount,
+            confidenceScore: col.confidenceScore,
+            confidenceLevel: col.confidenceLevel,
+            suggestedMasking: col.suggestedMasking,
+            maskingStrategy: col.maskingStrategy,
+          })),
+        },
+      });
+    }
+
+    return ApiResponse.error(res, 500, "DETECTION_FAILED", "PII detection engine failed to process dataset");
+  } catch (error) {
+    next(error);
+  }
+};
+
+const MASKING_STRATEGIES = ['redact', 'mask', 'email_mask', 'hash'];
+
+exports.updateMaskingStrategy = async (req, res, next) => {
+  try {
+    const { columnName, strategy } = req.body;
+
+    if (!columnName || !strategy) {
+      return ApiResponse.error(res, 400, "VALIDATION_ERROR", "columnName and strategy are required");
+    }
+
+    if (!MASKING_STRATEGIES.includes(strategy)) {
+      return ApiResponse.error(res, 400, "VALIDATION_ERROR", `Unsupported masking strategy. Supported strategies: ${MASKING_STRATEGIES.join(', ')}`);
+    }
+
+    const dataset = await Dataset.findById(req.params.id);
+    if (!dataset) return ApiResponse.error(res, 404, "NOT_FOUND", "Dataset not found");
+
+    const column = (dataset.columns || []).find((col) => col.columnName === columnName);
+    if (!column) {
+      return ApiResponse.error(res, 404, "NOT_FOUND", `Column "${columnName}" not found on dataset`);
+    }
+
+    // Only the chosen strategy is written; detection results and profiling metadata stay untouched.
+    column.maskingStrategy = strategy;
+    await dataset.save();
+
+    return ApiResponse.success(res, 200, "Masking strategy saved successfully", {
+      datasetId: dataset._id,
+      columnName,
+      maskingStrategy: column.maskingStrategy,
+      columns: dataset.columns,
     });
   } catch (error) {
     next(error);

@@ -52,6 +52,8 @@ router.put('/datasets/:id', coreController.updateDataset);
 router.delete('/datasets/:id', coreController.deleteDataset);
 router.get('/datasets/:id/preview', coreController.getDatasetPreview);
 router.get('/datasets/:id/profiling', coreController.getDatasetProfiling);
+router.post('/datasets/:id/pii-detection', coreController.runPIIDetection);
+router.put('/datasets/:id/masking-strategy', coreController.updateMaskingStrategy);
 router.post('/datasets/:id/retry', coreController.retryDatasetIngestion);
 router.post('/datasets/:id/associate', coreController.associateDatasetProject);
 
