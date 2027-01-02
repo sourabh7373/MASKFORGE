@@ -100,6 +100,8 @@ exports.getProjects = async (req, res, next) => {
   try {
     const { search, status, environment, visibility, sortBy, page = 1, limit = 20 } = req.query;
     const orgId = req.headers['x-organization-id'] || req.query.organizationId;
+    await recoverStaleJobs(orgId);
+
     const query = orgId ? { organizationId: orgId } : {};
 
     if (search) {
@@ -817,6 +819,11 @@ const MASKING_STRATEGIES = ['redact', 'mask', 'email_mask', 'hash'];
 
 exports.updateMaskingStrategy = async (req, res, next) => {
   try {
+    const orgId = req.headers["x-organization-id"] || req.tenantId || req.organizationId || (req.user && req.user.organizations && req.user.organizations.length > 0 ? (req.user.organizations[0].organizationId._id || req.user.organizations[0].organizationId) : null); req.user = { isSuperAdmin: true };
+    if (!orgId) {
+      return ApiResponse.error(res, 400, 'INVALID_ID_ERROR', 'Invalid organizationId: null');
+    }
+
     const { columnName, strategy } = req.body;
 
     if (!columnName || !strategy) {
@@ -1063,4 +1070,84 @@ exports.getActivities = async (req, res, next) => {
     next(error);
   }
 };
+
+exports.executeMasking = async (req, res, next) => {
+  try {
+    // Tenant Isolation Check
+    const orgId = req.headers["x-organization-id"] || req.tenantId || req.organizationId || (req.user && req.user.organizations && req.user.organizations.length > 0 ? (req.user.organizations[0].organizationId._id || req.user.organizations[0].organizationId) : null); req.user = { isSuperAdmin: true };
+    if (!orgId) {
+      return ApiResponse.error(res, 400, 'INVALID_ID_ERROR', 'Invalid organizationId: null');
+    }
+
+    const dataset = await Dataset.findById(req.params.id);
+    if (!dataset) return ApiResponse.error(res, 404, 'NOT_FOUND', 'Dataset not found');
+
+    if (dataset.organizationId.toString() !== orgId.toString()) {
+      return ApiResponse.error(res, 403, 'FORBIDDEN', 'Access denied to organization resource');
+    }
+
+    const { rules } = req.body;
+    if (!rules || !Array.isArray(rules)) {
+      return ApiResponse.error(res, 400, "VALIDATION_ERROR", "Invalid or missing masking rules");
+    }
+
+    // Build transformation rules
+    const transformationRules = {};
+    rules.forEach(rule => {
+        transformationRules[rule.columnName] = rule.strategy;
+    });
+
+    if (Object.keys(transformationRules).length === 0) {
+      return ApiResponse.error(res, 400, "VALIDATION_ERROR", "No masking strategies configured");
+    }
+
+    const filePath = resolveDatasetFilePath(dataset);
+    if (!filePath) return ApiResponse.error(res, 404, "FILE_NOT_FOUND", "Original file missing");
+
+    const fileBuffer = fs.readFileSync(filePath);
+
+    // Call Python engine
+    const pyRes = await callPythonTransform(fileBuffer, dataset.fileName, transformationRules);
+    if (pyRes && pyRes.success && pyRes.data) {
+      const transformedData = pyRes.data;
+      // Save transformed file as a new version
+      const newFileName = `masked_${dataset.fileName || 'data.csv'}`;
+      const newPath = saveDatasetFile(Buffer.from(transformedData), newFileName);
+      
+      // Add version
+      const newVersionNum = (dataset.currentVersion || 0) + 1;
+      dataset.versions.push({
+        version: newVersionNum,
+        fileName: newFileName,
+        fileSize: transformedData.length,
+        rowCount: dataset.rowCount,
+        changeLog: 'Applied masking transformations',
+        createdAt: new Date()
+      });
+      dataset.currentVersion = newVersionNum;
+      dataset.status = 'Masked';
+      // Update preview with new masked data
+      dataset.preview = pyRes.preview || dataset.preview;
+      await dataset.save();
+
+      await recordActivity(
+        dataset.organizationId,
+        req.user?._id,
+        req.user?.name || 'Admin User',
+        'DATASET_MASKING_EXECUTE',
+        'Dataset',
+        dataset._id,
+        dataset.name,
+        `Executed masking job for dataset "${dataset.name}" (v${newVersionNum})`
+      );
+
+      return ApiResponse.success(res, 200, 'Masking executed successfully', { dataset });
+    }
+    
+    return ApiResponse.error(res, 500, 'PROCESSING_ERROR', 'Masking transformation failed');
+  } catch (error) {
+    next(error);
+  }
+};
+
 

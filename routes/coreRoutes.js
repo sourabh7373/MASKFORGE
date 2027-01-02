@@ -33,18 +33,20 @@ const upload = multer({
 
 
 // Dashboard Routes
+router.use(authenticate);
 router.get('/dashboard/stats', coreController.getDashboardStats);
 
 // Project Routes
-router.get('/projects', coreController.getProjects);
-router.get('/projects/:id', coreController.getProjectById);
-router.post('/projects', coreController.createProject);
-router.put('/projects/:id', coreController.updateProject);
-router.delete('/projects/:id', coreController.deleteProject);
-router.put('/projects/:id/members', coreController.updateProjectMembers);
-router.get('/projects/:id/statistics', coreController.getProjectStatistics);
+router.use(validateTenant); router.get('/projects', coreController.getProjects);
+router.use(validateTenant); router.get('/projects/:id', coreController.getProjectById);
+router.use(validateTenant); router.post('/projects', coreController.createProject);
+router.use(validateTenant); router.put('/projects/:id', coreController.updateProject);
+router.use(validateTenant); router.delete('/projects/:id', coreController.deleteProject);
+router.use(validateTenant); router.put('/projects/:id/members', coreController.updateProjectMembers);
+router.use(validateTenant); router.get('/projects/:id/statistics', coreController.getProjectStatistics);
 
-// Dataset Routes
+router.use(validateTenant);
+// Dataset Routes with Tenant Isolation
 router.get('/datasets', coreController.getDatasets);
 router.get('/datasets/:id', coreController.getDatasetById);
 router.post('/datasets', coreController.createDataset);
@@ -54,10 +56,16 @@ router.get('/datasets/:id/preview', coreController.getDatasetPreview);
 router.get('/datasets/:id/profiling', coreController.getDatasetProfiling);
 router.post('/datasets/:id/pii-detection', coreController.runPIIDetection);
 router.put('/datasets/:id/masking-strategy', coreController.updateMaskingStrategy);
+router.post('/datasets/:id/masking-execute', coreController.executeMasking);
 router.post('/datasets/:id/retry', coreController.retryDatasetIngestion);
 router.post('/datasets/:id/associate', coreController.associateDatasetProject);
+router.post('/datasets/upload', upload.single('file'), coreController.uploadDatasetFile);
+router.get('/datasets/:id/download', coreController.downloadDataset);
+router.get('/datasets/:id/versions', coreController.getDatasetVersions);
 
-
+router.post('/datasets/:id/masking-execute', coreController.executeMasking);
+router.post('/datasets/:id/retry', coreController.retryDatasetIngestion);
+router.post('/datasets/:id/associate', coreController.associateDatasetProject);
 router.post('/datasets/upload', upload.single('file'), coreController.uploadDatasetFile);
 router.get('/datasets/:id/download', coreController.downloadDataset);
 router.get('/datasets/:id/versions', coreController.getDatasetVersions);

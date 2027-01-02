@@ -2,6 +2,7 @@ import {
   DashboardDatasets,
   DashboardTeam,
   DashboardProjects,
+  DashboardMasking,
   DashboardClassification
 } from './components/DashboardViews';
 
@@ -576,6 +577,7 @@ function DashboardLayout({ user, onLogout, theme, toggleTheme }) {
     { label: 'Audit Logs', path: '/dashboard/logs', icon: <Activity size={18} /> },
     { label: 'Team Members', path: '/dashboard/team', icon: <Users size={18} /> },
     { label: 'Sensitive Data Classification', path: '/dashboard/classification', icon: <Lock size={18} /> },
+    { label: 'Advanced Data Masking', path: '/dashboard/masking', icon: <Lock size={18} /> },
 
     { label: 'Account Settings', path: '/dashboard/settings', icon: <Settings size={18} /> }
   ];
@@ -681,6 +683,7 @@ function DashboardLayout({ user, onLogout, theme, toggleTheme }) {
             <Route path="/classification" element={<DashboardClassification />} />
 
             <Route path="/logs" element={<DashboardLogs />} />
+            <Route path="/masking" element={<DashboardMasking />} />
             <Route path="/team" element={<DashboardTeam />} />
             <Route path="/settings" element={<DashboardSettings user={user} />} />
           </Routes>
