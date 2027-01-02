@@ -758,6 +758,35 @@ exports.runPIIDetection = async (req, res, next) => {
 
       await dataset.save();
 
+      // Sync classification records from detection results
+      const Classification = require('../models/Classification');
+      for (const col of profiling.columns) {
+        if (col.isSensitive) {
+          await Classification.findOneAndUpdate(
+            {
+              organizationId: dataset.organizationId,
+              datasetId: dataset._id,
+              columnName: col.columnName
+            },
+            {
+              $setOnInsert: {
+                organizationId: dataset.organizationId,
+                projectId: dataset.projectId,
+                datasetId: dataset._id,
+                columnName: col.columnName,
+                detectedDataType: col.dataType,
+                suggestedClassification: col.detectedPiiType === 'None' ? 'Other' : col.detectedPiiType,
+                sensitivityLevel: col.confidenceScore > 80 ? 'High' : 'Medium',
+                confidenceScore: col.confidenceScore,
+                reviewStatus: 'Pending Review'
+              }
+            },
+            { upsert: true }
+          );
+        }
+      }
+
+
       // Respond with the persisted columns so any saved masking strategy is visible immediately.
       return ApiResponse.success(res, 200, "PII detection completed successfully", {
         profiling: {

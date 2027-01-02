@@ -22,7 +22,6 @@ const invitationSchema = new mongoose.Schema({
     type: String,
     required: [true, 'Invitation token is required'],
     unique: true,
-    index: true,
   },
   invitedBy: {
     type: mongoose.Schema.Types.ObjectId,

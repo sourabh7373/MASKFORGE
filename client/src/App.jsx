@@ -1,4 +1,10 @@
-import { DashboardDatasets, DashboardTeam, DashboardProjects } from './components/DashboardViews';
+import {
+  DashboardDatasets,
+  DashboardTeam,
+  DashboardProjects,
+  DashboardClassification
+} from './components/DashboardViews';
+
 
 import React, { useState, useEffect } from 'react';
 import { Routes, Route, useNavigate, Link, useLocation } from 'react-router-dom';
@@ -569,6 +575,8 @@ function DashboardLayout({ user, onLogout, theme, toggleTheme }) {
     { label: 'API Keys', path: '/dashboard/apikeys', icon: <Lock size={18} /> },
     { label: 'Audit Logs', path: '/dashboard/logs', icon: <Activity size={18} /> },
     { label: 'Team Members', path: '/dashboard/team', icon: <Users size={18} /> },
+    { label: 'Sensitive Data Classification', path: '/dashboard/classification', icon: <Lock size={18} /> },
+
     { label: 'Account Settings', path: '/dashboard/settings', icon: <Settings size={18} /> }
   ];
 
@@ -670,6 +678,8 @@ function DashboardLayout({ user, onLogout, theme, toggleTheme }) {
             <Route path="/projects" element={<DashboardProjects />} />
             <Route path="/datasets" element={<DashboardDatasets />} />
             <Route path="/apikeys" element={<DashboardApiKeys />} />
+            <Route path="/classification" element={<DashboardClassification />} />
+
             <Route path="/logs" element={<DashboardLogs />} />
             <Route path="/team" element={<DashboardTeam />} />
             <Route path="/settings" element={<DashboardSettings user={user} />} />
