@@ -302,3 +302,68 @@ def classify_pii(col_name: str, series: pd.Series) -> tuple[str, str, int, str]:
 
     return ('None', 'LOW', 0, 'No masking required')
 
+
+
+@app.post("/api/v1/python/transform", dependencies=[Depends(verify_internal_key)])
+async def transform_dataset(
+    file: UploadFile = File(...),
+    rules: str = Form(...)
+):
+    try:
+        contents = await file.read()
+        if not contents or len(contents) == 0:
+            raise HTTPException(status_code=400, detail="Uploaded dataset file is empty")
+
+        rules_dict = json.loads(rules)
+        filename = file.filename or "dataset.csv"
+        ext = os.path.splitext(filename)[1].lower()
+
+        # Load
+        encoding, delimiter = detect_encoding_and_delimiter(contents)
+        df = pd.read_csv(io.BytesIO(contents), encoding=encoding, sep=delimiter, on_bad_lines="skip", header=0, skipinitialspace=True, engine='python')
+        df.columns = df.columns.str.strip()
+
+        # Transformation Logic
+        def apply_mask(value, strategy):
+            if pd.isna(value) or str(value).strip() == "":
+                return value
+            
+            val = str(value)
+            
+            if strategy == 'redact':
+                return "REDACTED"
+            elif strategy == 'mask':
+                if len(val) <= 4:
+                    return "*" * len(val)
+                return "*" * (len(val) - 4) + val[-4:]
+            elif strategy == 'email_mask':
+                if '@' in val:
+                    parts = val.split('@')
+                    user = parts[0]
+                    domain = parts[1]
+                    if len(user) <= 2:
+                        return f"***@{domain}"
+                    return f"{user[0]}***{user[-1]}@{domain}"
+                return "***"
+            elif strategy == 'hash':
+                import hashlib
+                return hashlib.sha256(val.encode()).hexdigest()[:16]
+            return val
+
+        rules_dict = json.loads(rules)
+        # Force column name consistency with strip()
+        df.columns = df.columns.str.strip()
+        for col, strategy in rules_dict.items():
+            clean_col = col.strip()
+            if clean_col in df.columns:
+                df[clean_col] = df[clean_col].apply(lambda x: apply_mask(x, strategy))
+
+        # Output
+        output = io.StringIO()
+        df.to_csv(output, index=False)
+        preview_data = df.head(50).fillna("").to_dict(orient="records")
+        return {"success": True, "data": output.getvalue(), "preview": preview_data}
+
+    except Exception as e:
+        logger.error(f"Error transforming dataset: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Transformation error: {str(e)}")

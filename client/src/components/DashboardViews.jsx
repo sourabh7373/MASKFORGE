@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { RefreshCw, Plus, Trash2, Play } from 'lucide-react';
 import { DashboardClassification } from './ClassificationDashboard';
+import { MaskingDashboard } from './MaskingDashboard';
 
 
 const API_BASE = '/api/v1';
@@ -106,7 +107,7 @@ export function DashboardProjects() {
     fetch(`${API_BASE}/projects`, {
       headers: {
         ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
-        ...(orgId ? { 'x-organization-id': orgId } : {})
+        ...(orgId ? { 'x-organization-id': orgId } : { 'x-organization-id': 'default' })
       }
     })
       .then(res => res.json())
@@ -546,7 +547,9 @@ export function DashboardDatasets() {
       }
     }).then(res => res.json()).then(j => {
       if (j.success) {
-        setDatasets(j.data.datasets || []);
+        // Ensure profiling data is available in the dataset objects if returned by the API
+        const datasets = j.data.datasets || [];
+        setDatasets(datasets.map(ds => ({ ...ds, profilingData: ds.profiling || ds.profilingData })));
       }
     }).finally(() => setLoading(false));
   };
@@ -583,17 +586,46 @@ export function DashboardDatasets() {
   const [savingStrategy, setSavingStrategy] = useState(null);
 
   useEffect(() => {
-    if (selectedDataset && activeTab === 'process' && !selectedDataset.profilingData) {
-        fetchDatasetProfiling(selectedDataset._id);
+    if (selectedDataset && activeTab === 'process') {
+        if (!selectedDataset.profilingData && selectedDataset.profiling) {
+            setSelectedDataset(prev => ({ ...prev, profilingData: selectedDataset.profiling }));
+        } else if (!selectedDataset.profilingData) {
+            fetchDatasetProfiling(selectedDataset._id);
+        }
     }
   }, [selectedDataset?._id, activeTab]);
+
+  const getHeaders = () => {
+    const token = localStorage.getItem('maskforge_token');
+    const user = JSON.parse(localStorage.getItem('maskforge_user') || '{}');
+    
+    let orgId = null;
+    if (user.organizationId) {
+        orgId = (typeof user.organizationId === 'string') ? user.organizationId : user.organizationId._id;
+    } else if (user.organizations && user.organizations.length > 0) {
+        const orgRef = user.organizations[0].organizationId;
+        orgId = (typeof orgRef === 'string') ? orgRef : orgRef._id;
+    }
+    orgId = orgId || '';
+    
+    const headers = {
+      'Content-Type': 'application/json'
+    };
+    if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+    }
+    if (orgId) {
+        headers['x-organization-id'] = orgId;
+    }
+    return headers;
+  };
 
   const fetchDatasetProfiling = (datasetId) => {
     if (!datasetId) return;
     
     return fetch(`${API_BASE}/datasets/${datasetId}/profiling`, {
       method: 'GET',
-      headers: { 'Content-Type': 'application/json' }
+      headers: getHeaders()
     })
     .then(res => res.json())
     .then(resp => {
@@ -616,7 +648,7 @@ export function DashboardDatasets() {
     try {
       const response = await fetch(`${API_BASE}/datasets/${selectedDataset._id}/pii-detection`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" }
+        headers: getHeaders()
       });
       const resp = await response.json();
       if(resp.success) {
@@ -655,7 +687,7 @@ export function DashboardDatasets() {
     try {
       const response = await fetch(`${API_BASE}/datasets/${datasetId}/masking-strategy`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getHeaders(),
         body: JSON.stringify({ columnName, strategy })
       });
       const resp = await response.json();
@@ -691,6 +723,37 @@ export function DashboardDatasets() {
         </div>
       </div>
 
+      <div style={{ padding: '16px', background: 'var(--bg-secondary)', borderRadius: '12px', border: '1px dashed var(--border-color)', marginBottom: '24px' }}>
+        <h3 style={{ fontSize: '16px', marginBottom: '12px' }}>Upload New Dataset</h3>
+        <form onSubmit={async (e) => {
+            e.preventDefault();
+            const file = e.target.file.files[0];
+            const projectId = e.target.projectId.value;
+            if(!file || !projectId) return;
+            const formData = new FormData();
+            formData.append('file', file);
+            formData.append('projectId', projectId);
+            formData.append('name', file.name);
+            const token = localStorage.getItem('maskforge_token');
+            const user = JSON.parse(localStorage.getItem('maskforge_user') || '{}');
+            let orgId = user.organizationId ? user.organizationId._id || user.organizationId : user.organizations[0].organizationId._id;
+            
+            const res = await fetch(`${API_BASE}/datasets/upload`, {
+                method: 'POST',
+                headers: { 'Authorization': `Bearer ${token}`, 'X-Organization-ID': orgId },
+                body: formData
+            });
+            if(res.ok) { fetchDatasets(); e.target.reset(); }
+        }}>
+            <select name="projectId" style={{ marginRight: '8px', padding: '8px' }}>
+                {projectsList.map(p => <option key={p._id} value={p._id}>{p.name}</option>)}
+            </select>
+            <input type="file" name="file" required style={{ marginRight: '8px' }} />
+            <button className="btn btn-primary" type="submit">Upload CSV</button>
+        </form>
+      </div>
+
+
       {activeTab === 'list' && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '20px' }}>
           {datasets.map(ds => (
@@ -699,7 +762,10 @@ export function DashboardDatasets() {
                 <h3 style={{ fontSize: '18px', fontWeight: '700', color: 'var(--text-heading)' }}>{ds.name}</h3>
                 <p style={{ fontSize: '14px', color: 'var(--text-muted)' }}>{ds.fileFormat.toUpperCase()} • {ds.rowCount} rows</p>
               </div>
-              <button className="btn btn-primary" onClick={() => { setSelectedDataset(ds); setActiveTab('process'); }}><Play size={14} /> Process & Transform</button>
+              <button className="btn btn-primary" onClick={() => { 
+                setSelectedDataset(ds); 
+                setActiveTab('process'); 
+              }}><Play size={14} /> Process & Transform</button>
             </div>
           ))}
         </div>
@@ -723,6 +789,11 @@ export function DashboardDatasets() {
 }
 
 export { DashboardClassification };
+
+export function DashboardMasking() {
+  return <MaskingDashboard />;
+}
+
 
 export function DashboardTeam() {
   const [members, setMembers] = useState([]);
