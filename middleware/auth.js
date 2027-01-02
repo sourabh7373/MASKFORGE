@@ -75,7 +75,7 @@ authenticate.validateTenant = async (req, res, next) => {
       return ApiResponse.error(res, 403, 'ORGANIZATION_SUSPENDED', 'This organization has been suspended');
     }
 
-    req.organizationId = organization._id;
+    req.organizationId = organization._id; console.log("Middleware: req.organizationId set to", req.organizationId);
     req.organization = organization;
     req.activeOrganizationId = organization._id;
 

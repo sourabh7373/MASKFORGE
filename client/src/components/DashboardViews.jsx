@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { RefreshCw, Plus, Trash2, Play } from 'lucide-react';
+import { DashboardClassification } from './ClassificationDashboard';
+
 
 const API_BASE = '/api/v1';
 
@@ -90,7 +92,16 @@ export function DashboardProjects() {
     setLoading(true);
     const token = localStorage.getItem('maskforge_token');
     const user = JSON.parse(localStorage.getItem('maskforge_user') || '{}');
-    const orgId = user.organizationId || '';
+    
+    let orgId = null;
+    if (user.organizationId) {
+        orgId = (typeof user.organizationId === 'string') ? user.organizationId : user.organizationId._id;
+    } else if (user.organizations && user.organizations.length > 0) {
+        const orgRef = user.organizations[0].organizationId;
+        orgId = (typeof orgRef === 'string') ? orgRef : orgRef._id;
+    }
+    orgId = orgId || '';
+
     
     fetch(`${API_BASE}/projects`, {
       headers: {
@@ -145,7 +156,16 @@ export function DashboardProjects() {
 
     const token = localStorage.getItem('maskforge_token');
     const user = JSON.parse(localStorage.getItem('maskforge_user') || '{}');
-    const orgId = user.organizationId || '';
+    
+    let orgId = null;
+    if (user.organizationId) {
+        orgId = (typeof user.organizationId === 'string') ? user.organizationId : user.organizationId._id;
+    } else if (user.organizations && user.organizations.length > 0) {
+        const orgRef = user.organizations[0].organizationId;
+        orgId = (typeof orgRef === 'string') ? orgRef : orgRef._id;
+    }
+    orgId = orgId || '';
+
 
     const url = editingProject 
       ? `${API_BASE}/projects/${editingProject._id}`
@@ -179,7 +199,16 @@ export function DashboardProjects() {
   const handleDelete = (id) => {
     const token = localStorage.getItem('maskforge_token');
     const user = JSON.parse(localStorage.getItem('maskforge_user') || '{}');
-    const orgId = user.organizationId || '';
+    
+    let orgId = null;
+    if (user.organizationId) {
+        orgId = (typeof user.organizationId === 'string') ? user.organizationId : user.organizationId._id;
+    } else if (user.organizations && user.organizations.length > 0) {
+        const orgRef = user.organizations[0].organizationId;
+        orgId = (typeof orgRef === 'string') ? orgRef : orgRef._id;
+    }
+    orgId = orgId || '';
+
 
     fetch(`${API_BASE}/projects/${id}`, {
       method: 'DELETE',
@@ -499,7 +528,16 @@ export function DashboardDatasets() {
     setLoading(true);
     const token = localStorage.getItem('maskforge_token');
     const user = JSON.parse(localStorage.getItem('maskforge_user') || '{}');
-    const orgId = user.organizationId || '';
+    
+    let orgId = null;
+    if (user.organizationId) {
+        orgId = (typeof user.organizationId === 'string') ? user.organizationId : user.organizationId._id;
+    } else if (user.organizations && user.organizations.length > 0) {
+        const orgRef = user.organizations[0].organizationId;
+        orgId = (typeof orgRef === 'string') ? orgRef : orgRef._id;
+    }
+    orgId = orgId || '';
+
     
     fetch(`${API_BASE}/datasets`, {
       headers: {
@@ -516,7 +554,16 @@ export function DashboardDatasets() {
   const fetchProjects = () => {
     const token = localStorage.getItem('maskforge_token');
     const user = JSON.parse(localStorage.getItem('maskforge_user') || '{}');
-    const orgId = user.organizationId || '';
+    
+    let orgId = null;
+    if (user.organizationId) {
+        orgId = (typeof user.organizationId === 'string') ? user.organizationId : user.organizationId._id;
+    } else if (user.organizations && user.organizations.length > 0) {
+        const orgRef = user.organizations[0].organizationId;
+        orgId = (typeof orgRef === 'string') ? orgRef : orgRef._id;
+    }
+    orgId = orgId || '';
+
     
     fetch(`${API_BASE}/projects`, {
       headers: {
@@ -675,6 +722,8 @@ export function DashboardDatasets() {
   );
 }
 
+export { DashboardClassification };
+
 export function DashboardTeam() {
   const [members, setMembers] = useState([]);
   const [pendingInvitations, setPendingInvitations] = useState([]);
@@ -689,7 +738,16 @@ export function DashboardTeam() {
     setLoading(true);
     const token = localStorage.getItem('maskforge_token');
     const userObj = JSON.parse(localStorage.getItem('maskforge_user') || '{}');
-    const orgId = userObj.organizationId || (userObj.organizations && userObj.organizations[0]?.organizationId?._id) || (userObj.organizations && userObj.organizations[0]?.organizationId) || '';
+    
+    let orgId = null;
+    if (userObj.organizationId) {
+        orgId = (typeof userObj.organizationId === 'string') ? userObj.organizationId : userObj.organizationId._id;
+    } else if (userObj.organizations && userObj.organizations.length > 0) {
+        const orgRef = userObj.organizations[0].organizationId;
+        orgId = (typeof orgRef === 'string') ? orgRef : orgRef._id;
+    }
+    orgId = orgId || '';
+
     if (!orgId) { setLoading(false); return; }
     fetch(`${API_BASE}/organizations/${orgId}/members`, {
       headers: { ...(token ? { 'Authorization': `Bearer ${token}` } : {}), 'X-Organization-ID': orgId }
@@ -732,7 +790,16 @@ export function DashboardTeam() {
     setError('');
     const token = localStorage.getItem('maskforge_token');
     const userObj = JSON.parse(localStorage.getItem('maskforge_user') || '{}');
-    const orgId = userObj.organizationId || (userObj.organizations && userObj.organizations[0]?.organizationId?._id) || (userObj.organizations && userObj.organizations[0]?.organizationId) || '';
+    
+    let orgId = null;
+    if (userObj.organizationId) {
+        orgId = (typeof userObj.organizationId === 'string') ? userObj.organizationId : userObj.organizationId._id;
+    } else if (userObj.organizations && userObj.organizations.length > 0) {
+        const orgRef = userObj.organizations[0].organizationId;
+        orgId = (typeof orgRef === 'string') ? orgRef : orgRef._id;
+    }
+    orgId = orgId || '';
+
 
     if (!orgId) {
       setError('Active organization context is missing. Please select or create an organization.');

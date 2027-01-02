@@ -56,6 +56,9 @@ const authRoutes = require('./routes/authRoutes');
 app.use('/api/v1', authRoutes);
 const userManagementRoutes = require('./routes/userManagementRoutes');
 app.use('/api/v1', userManagementRoutes);
+const classificationRoutes = require('./routes/classificationRoutes');
+app.use('/api/v1/classifications', classificationRoutes);
+
 
 
 // Root Endpoint
